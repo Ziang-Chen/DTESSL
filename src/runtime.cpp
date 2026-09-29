@@ -625,7 +625,17 @@ ParallelStepResult Engine::step_inputs_at(
   }
   for (const auto& [context, state_name] : next_active) {
     const State& state = find_state(program, state_name);
-    verify_invariants(state, local_state_values(next, context, state), round_id);
+    const auto local = local_state_values(next, context, state);
+    // Admission applies to the final owned fields, after all proposals merge.
+    // Check before publishing any state, round, trace or causal-writer updates.
+    for (const Field& field : state.fields) {
+      if (!static_type_constraint_accepts(local.at(field.name), field.type,
+                                          program.types)) {
+        throw Error("field '" + state_key(context, field.name) +
+                    "' leaves its finite domain after merge");
+      }
+    }
+    verify_invariants(state, local, round_id);
   }
 
   ParallelStepResult result;

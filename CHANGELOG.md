@@ -3,6 +3,21 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## v0.4.9
+
+- Fix relation-value `select` to reject only distinct rows tied at the final
+  minimum lexicographic score. Temporary ties no longer hide a later unique
+  minimum; enumeration, exact comparison and evaluation errors remain active.
+- Recheck static type constraints on final owned field values after parallel
+  writes merge, before committing the round. An out-of-domain union rejects
+  atomically, including trace and causal-writer publication.
+- Fix `weak_until` and `happens_before` lowering to avoid moving an operand in one function argument
+  while reading it in another; preserve both operands on GCC as well as Clang.
+- Add language-level regressions for both reference and dense runtime encodings.
+- Clarify that checker exploration uses explicit single Transition inputs, and
+  that chosen-route capture closure is not a proof of independent replay after
+  deleting other inputs. Neither coverage nor capture guarantees are expanded.
+
 ## v0.4.8
 
 - Add reusable, typed `do Name(parameters) @ context [contract]:` definitions.

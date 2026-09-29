@@ -1,4 +1,11 @@
-# DTESSL v0.4.8
+# DTESSL v0.4.9
+
+This patch fixes temporary select ties, post-merge static-domain admission and
+temporal operand evaluation order on GCC. Checker exploration still uses explicit
+single Transition inputs; it does not cover arbitrary Event dispatch competition
+or batches. Chosen-route capture closure does not prove independent replay after
+deleting other inputs. See [Solver scope](docs/SOLVER.md) and
+[capture guarantees](docs/LANGUAGE_DESIGN.md).
 
 [中文](README.md) | **English**
 

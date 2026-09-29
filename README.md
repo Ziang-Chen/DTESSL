@@ -1,4 +1,10 @@
-# DTESSL v0.4.8
+# DTESSL v0.4.9
+
+本补丁修复 relation select 的临时平局误判、并发合并后的静态域校验，以及
+GCC 下时序表达式的参数求值顺序问题。Checker 仍只枚举显式命名单 Transition
+输入，不覆盖任意 Event 竞争分派或 batch；chosen-route 捕获闭包也不等于可删除
+其他输入的独立重放证明。详见 [Solver 范围](docs/SOLVER.md) 和
+[捕获保证](docs/LANGUAGE_DESIGN.md)。
 
 **中文** | [English](README.en.md)
 

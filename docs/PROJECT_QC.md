@@ -1,6 +1,6 @@
 # DTESSL Project QC Control
 
-Updated: 2026-09-02, Asia/Shanghai
+Updated: 2026-09-30, Asia/Shanghai
 
 ## Control metadata
 
@@ -8,11 +8,41 @@ Updated: 2026-09-02, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: validate the `v0.4.8` named typed-do contract boundary across
-  parser, verifier, runtime, replay, backend negotiation and ActionPlan lowering
+- Current target: `v0.4.9` correctness patch; preserve the existing language,
+  checker alphabet and capture guarantee boundaries
 - Stop orders: none
 
-## Current state
+## v0.4.9 validation
+
+- NV isolated Docker: Debian 12, GCC 12.2.0, CMake 3.31.6, Release build;
+  all 65 CTest cases passed, including new select/merge regressions that each
+  exercise ReferenceStrings and DenseIds.
+- Restoring the pre-fix `frontend.cpp` and `runtime.cpp` while retaining the new
+  regression harness makes the select test fail with premature ambiguity
+  (exit 134) and the merge test fail its atomic rejection assertion (exit 1).
+  This is a targeted pre-fix comparison, not a rerun of frozen paper experiments.
+- Full GCC validation also exposed operand read/move ordering in `weak_until`
+  lowering and `happens_before` monitor normalization. Both now preserve shared
+  operands; existing temporal tests pass without weakening their assertions.
+- macOS Apple Clang 21: an early build produced a CLI with the two admission
+  fixes. CLI smoke checks select `c` from scores `2,2,1` and reject the
+  out-of-domain union. The initial test build exposed ambiguous integer test
+  constructors, which were corrected. The user then requested remote builds
+  due to local heat; the final v0.4.9 suite was **not** rebuilt on macOS.
+- Runtime union still includes the shared-before value for multiple writers;
+  a single write still replaces. Positive/negative, integer/string-set,
+  multi-context, final tie, empty result and later evaluation-error cases are
+  covered. Rejected rounds retain the previous embedding and round, without
+  publishing causal writers.
+- `verify_claim` still generates explicitly named single-transition inputs.
+  It does not add open-event family competition or arbitrary batch exploration.
+  Capture closure follows chosen-route predecessors, not counterfactual route
+  dependencies; it does not prove independently replayable input deletion.
+- Paper drafts and frozen experiment data are excluded from this patch and
+  its release artifacts. Docker build instructions are in `tools/docker/`.
+
+## Historical validation
+
 
 **Baseline complete.** The `v0.3.2` implementation permits multiple enabled candidates
 only under an explicit exact-numeric after-state optimizer, selects the unique

@@ -263,6 +263,132 @@ void require(bool condition, const std::string& message) {
   if (!condition) fail(message);
 }
 
+// These language-level regressions exercise canonical materialization and final
+// round admission through both runtime encodings.
+void patch_admission_regressions(std::string_view focus = {}) {
+  for (const auto encoding : {dtessl::SolverEncoding::ReferenceStrings,
+                              dtessl::SolverEncoding::DenseIds}) {
+    if (focus != "merge") {
+      const std::string selection_source = R"DTESSL(
+state S initial:
+  chosen: option<tuple<string,int>> = none
+transition Pick @ Pick(rows: relation<string,int>):
+  from S
+  to S:
+    chosen = select row in rows where true by lex(row.1)
+)DTESSL";
+      const auto selection = dtessl::parse(selection_source);
+      const auto rows = [](std::initializer_list<std::int64_t> scores) {
+        dtessl::ValueRelation relation{2, {}};
+        char key = 'a';
+        for (auto score : scores) {
+          relation.rows.push_back({{dtessl::Value(std::string(1, key++)),
+                                    dtessl::Value(score)}});
+        }
+        // Deliberately reverse input order: ValueRelation canonicalization puts
+        // a,b,c back in order, so (2,2,1) really visits the temporary tie first.
+        std::reverse(relation.rows.begin(), relation.rows.end());
+        return dtessl::Value(std::move(relation));
+      };
+      for (const auto scores : {std::vector<std::int64_t>{2,2,1},
+                                std::vector<std::int64_t>{2,1,2}}) {
+        dtessl::Engine engine(selection, encoding);
+        auto result = engine.step({"Pick", {{"rows", rows({scores[0],scores[1],scores[2]})}}});
+        const auto& chosen = result.state.at("chosen").as_variant().payload.front().as_tuple();
+        require(chosen.fields[1].as_int() == 1,
+                "temporary or nonminimal select tie hid unique final minimum");
+      }
+      dtessl::Engine tied(selection, encoding);
+      const auto before = tied.values();
+      bool rejected = false;
+      try { static_cast<void>(tied.step({"Pick", {{"rows", rows({2,2,1,1})}}})); }
+      catch (const dtessl::Error& e) {
+        rejected = std::string(e.what()).find("ambiguous") != std::string::npos;
+      }
+      require(rejected && tied.current_round() == 0 && tied.values() == before,
+              "final minimum tie must reject atomically");
+      auto empty = tied.step({"Pick", {{"rows", rows({})}}});
+      require(empty.state.at("chosen").as_variant().constructor == "none",
+              "empty selection lost typed none");
+
+      std::string error_source = selection_source;
+      error_source.replace(error_source.find("lex(row.1)"), 10, "lex(1 / row.1)");
+      dtessl::Engine error_engine(dtessl::parse(error_source), encoding);
+      bool evaluation_error = false;
+      try { static_cast<void>(error_engine.step({"Pick", {{"rows", rows({2,2,0})}}})); }
+      catch (const dtessl::Error& e) {
+        evaluation_error = std::string(e.what()).find("zero") != std::string::npos;
+      }
+      require(evaluation_error && error_engine.current_round() == 0,
+              "temporary tie must not mask a later score evaluation error");
+    }
+    if (focus == "select") continue;
+    for (const std::string merge : {"union", "equal"}) {
+      const auto source = std::string(R"DTESSL(
+state S @ local initial:
+  items: set<int>{{0},{1},{2}} = {0} merge )DTESSL") + merge + R"DTESSL(
+transition Put @ Put(value: set<int>):
+  from S
+  to S:
+    items = value
+)DTESSL";
+      auto program = dtessl::parse(source);
+      dtessl::Engine engine(program, encoding);
+      const auto before = engine.values();
+      bool rejected = false;
+      try {
+        static_cast<void>(engine.step_parallel({{"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{1})}})}}},
+                                               {"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{2})}})}}}}));
+      } catch (const dtessl::Error& e) {
+        rejected = std::string(e.what()).find(merge == "union" ? "finite domain" : "equal merge")
+                   != std::string::npos;
+      }
+      require(rejected && engine.current_round() == 0 && engine.values() == before,
+              "invalid final merge must leave round and embedding unchanged");
+      const auto single = engine.step({"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{1})}})}}});
+      require(single.round == 1 && single.state.at("items").as_set().values.size() == 1 &&
+                  single.state.at("items").as_set().values.front().as_int() == 1 &&
+                  single.causal_predecessors.empty(),
+              "single write must replace; rejected merge must not publish causal writers");
+      const auto equal = engine.step_parallel({{"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{1})}})}}},
+                                               {"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{1})}})}}}});
+      require(equal.state.at("items") == single.state.at("items"),
+              "admissible duplicate writes must preserve merge semantics");
+    }
+    const auto admitted_program = dtessl::parse(R"DTESSL(
+state A @ a initial:
+  items: set<int>{{0},{1},{2},{0,1,2}} = {0} merge union
+state B @ b initial:
+  tags: set<string>{{"zero"},{"one"},{"two"}} = {"zero"} merge union
+transition Put @ Put(value: set<int>):
+  from A
+  to A:
+    items = value
+transition Tag @ Tag(value: set<string>):
+  from B
+  to B:
+    tags = value
+)DTESSL");
+    dtessl::Engine admitted(admitted_program, encoding);
+    const auto merged = admitted.step_parallel({
+        {"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{1})}})}}},
+        {"Put", {{"value", dtessl::Value(dtessl::ValueSet{{dtessl::Value(std::int64_t{2})}})}}}});
+    require(merged.state.at("a.items").as_set().values.size() == 3,
+            "admissible union must include shared-before value");
+    bool strings_rejected = false;
+    try {
+      static_cast<void>(admitted.step_parallel({
+          {"Tag", {{"value", dtessl::Value(dtessl::StringSet{{"one"}})}}},
+          {"Tag", {{"value", dtessl::Value(dtessl::StringSet{{"two"}})}}}}));
+    } catch (const dtessl::Error& e) {
+      strings_rejected = std::string(e.what()).find("finite domain") != std::string::npos;
+    }
+    require(strings_rejected && admitted.current_round() == 1 &&
+                admitted.values() == merged.state,
+            "StringSet union must obey final domain and preserve prior accepted round");
+  }
+}
+
 dtessl::SemanticDescriptor semantic_fixture() {
   dtessl::SemanticDescriptor descriptor;
   descriptor.name = "SchedulerMirror";
@@ -303,8 +429,13 @@ dtessl::SemanticDescriptor semantic_fixture() {
 
 }  // namespace
 
-int main() {
-  require(dtessl::version == "0.4.8", "compiled version must be v0.4.8");
+int main(int argc, char** argv) {
+  if (argc == 2) {
+    patch_admission_regressions(argv[1]);
+    return 0;
+  }
+  patch_admission_regressions();
+  require(dtessl::version == "0.4.9", "compiled version must be v0.4.9");
   constexpr std::string_view language_source =
       "// model\nstate Model initial:\n  value: int = 1\n";
   const dtessl::LanguageAnalysis language_analysis =

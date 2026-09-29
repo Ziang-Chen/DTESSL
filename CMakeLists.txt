@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.8)
+set(DTESSL_VERSION 0.4.9)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -72,6 +72,8 @@ if(DTESSL_BUILD_TESTS)
   add_executable(dtessl_tests tests/dtessl_test.cpp)
   target_link_libraries(dtessl_tests PRIVATE dtessl)
   add_test(NAME dtessl.minimum_language COMMAND dtessl_tests)
+  add_test(NAME dtessl.select_final_minimum COMMAND dtessl_tests select)
+  add_test(NAME dtessl.merge_final_domain COMMAND dtessl_tests merge)
   add_test(NAME dtessl.cli_parallel_replay
            COMMAND $<TARGET_FILE:dtessl_cli>
                    replay-batch

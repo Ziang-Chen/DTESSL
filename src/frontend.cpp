@@ -1688,7 +1688,7 @@ class TemporalParser {
       return make_temporal_binary(
           TemporalExpr::Kind::Or,
           make_temporal_binary(TemporalExpr::Kind::Until, left, right),
-          make_temporal_unary(TemporalExpr::Kind::Always, std::move(left)));
+          make_temporal_unary(TemporalExpr::Kind::Always, left));
     }
     std::vector<Token> atom(tokens_.begin() + static_cast<std::ptrdiff_t>(begin),
                             tokens_.begin() + static_cast<std::ptrdiff_t>(end));
@@ -8316,6 +8316,7 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
                                              : std::optional<Value>(previous->second);
       std::optional<ValueTuple> selected;
       std::vector<Value> selected_score;
+      bool tied = false;
       std::size_t work = 0;
       visit_collection_expression(expr->left, environment, [&](const Value& item) {
         const ValueTuple row = expr->direct_relation_binding
@@ -8339,9 +8340,10 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
           if (order != 0) break;
         }
         if (order == 0 && row != *selected) {
-          throw Error("select lex score is ambiguous for distinct relation rows");
+          tied = true;
         }
         if (order < 0) {
+          tied = false;
           selected = row;
           selected_score = std::move(score);
         }
@@ -8349,6 +8351,9 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
       }, work);
       if (saved) environment.locals.insert_or_assign(expr->text, *saved);
       else environment.locals.erase(expr->text);
+      if (tied) {
+        throw Error("select lex score is ambiguous for distinct relation rows");
+      }
       const std::string identity = type_identity(*expr->resolved_type);
       if (!selected) return Value(ValueVariant{identity, "none", {}});
       const Value selected_value = expr->direct_relation_binding

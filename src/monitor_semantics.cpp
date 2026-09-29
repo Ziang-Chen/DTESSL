@@ -61,7 +61,7 @@ TemporalExprPtr lower_trace_relation_matches(const TemporalExprPtr& expression) 
         make_temporal_unary(TemporalExpr::Kind::Not, second),
         make_temporal_binary(
             TemporalExpr::Kind::And, std::move(first),
-            make_temporal_unary(TemporalExpr::Kind::Not, std::move(second))));
+            make_temporal_unary(TemporalExpr::Kind::Not, second)));
   }
   if (expression->kind == TemporalExpr::Kind::Atom) return expression;
   auto result = std::make_shared<TemporalExpr>(*expression);

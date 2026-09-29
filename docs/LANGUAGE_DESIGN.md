@@ -638,6 +638,14 @@ contract override or stacking.
   makes the interval `unresolved` rather than silently proving it.
 - `trace T @ root: capture closed:` retains every native Engine round while
   projecting state to the declared `state @ context` axes.
+- Capture closure follows recorded predecessors of the chosen route. It may
+  omit inputs whose writes made a competing route ineligible. Each complete
+  occurrence still records whole before/after snapshots. Consequently closure
+  and the `replayable` artifact flag do not establish that deleting all other
+  inputs yields an independently executable history from the initial state.
+  Replay validates the retained artifact against runtime semantics; independent
+  replay of a reduced history requires its own successful replay check. This
+  is a guarantee boundary, not expanded capture coverage in v0.4.9.
 - `capture projected` retains only decisions touching those axes, records a
   causal gap, sets `replayable=false` and emits no trace artifact. It is
   useful for inspection, not conclusive global assurance.

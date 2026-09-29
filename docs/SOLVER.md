@@ -152,7 +152,7 @@ oldest (and therefore strongest) bounded deadline.
 The Product graph is generated on demand. Immediate rejected states provide
 finite counterexamples; waiting liveness states use cycle detection and return
 a prefix plus a closing cycle edge. A result is `verified` only after complete
-finite closure; `bounded-verified` means no counterexample was found within the
+finite closure over the explicit single-transition input alphabet described below; `bounded-verified` means no counterexample was found within the
 configured Product-state/depth bounds.
 
 The CLI reports `embeddings`, `product`, and `snapshots` separately. It is
@@ -168,3 +168,13 @@ nesting inside those operands. Unsupported future-under-future nesting returns
 The Solver proposes logical decisions only. Runtime procedure persistence,
 capture/replay and ActionPlan production remain in the language runtime;
 physical effects, authority and receipts remain with the host.
+
+## Executable exploration scope (v0.4.9 clarification)
+
+`verify_claim` expands one explicitly named `TransitionInput` per edge through
+`Engine::step_transition`. It enumerates supported finite parameter domains.
+This does not explore open Event dispatch competition among multiple transition
+families sharing an event, nor arbitrary simultaneous input batches. A verified
+result is relative to this generated input alphabet, the declared model and the
+reported exploration bounds; it is not a claim about every runtime input mode.
+The v0.4.9 admission fixes do not expand this checker alphabet.
