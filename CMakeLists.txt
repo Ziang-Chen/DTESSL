@@ -12,6 +12,16 @@ add_library(dtessl
   src/exact_numeric.cpp
   src/value.cpp
   src/frontend.cpp
+  src/lexer.cpp
+  src/parser.cpp
+  src/declaration_parser.cpp
+  src/expression_parser.cpp
+  src/state_parser.cpp
+  src/transition_parser.cpp
+  src/trace_parser.cpp
+  src/compact_parser.cpp
+  src/lowering.cpp
+  src/compact_lowering.cpp
   src/verifier.cpp
   src/type_system.cpp
   src/expression_types.cpp
@@ -33,7 +43,10 @@ add_library(dtessl
   src/backend.cpp
   src/value_codec.cpp)
 # The value layer builds without the AST. Only the modules that consume the
-# typed program include internal_ast.hpp. The parser tree is local to frontend.
+# typed program include internal_ast.hpp. Only the parser consumes tokens.
+#   frontend          parse and language service entry points
+#   lowering          schema, relation and capture expansion
+#   compact_lowering  compact declarations and state axes
 #   verifier          verification order, invariants, traces and claims
 #   verification.hpp  private pass interfaces for typing, dependencies, actions,
 #                     state/route indexing and route validation
@@ -82,7 +95,8 @@ if(DTESSL_BUILD_TESTS)
   endforeach()
   add_executable(dtessl_parity_tests tests/entrypoint_parity.cpp)
   target_link_libraries(dtessl_parity_tests PRIVATE dtessl)
-  foreach(suite IN ITEMS verification capture instances routes wildcard verification_order)
+  foreach(suite IN ITEMS verification capture instances routes wildcard verification_order
+                         lowering missing_relation)
     add_test(NAME dtessl.parity_${suite} COMMAND dtessl_parity_tests ${suite})
   endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)

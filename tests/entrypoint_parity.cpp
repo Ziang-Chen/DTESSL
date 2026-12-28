@@ -227,23 +227,70 @@ transition Pick @ Tick(high: bool, bad: bool) @ sys [optimized_score = sys.score
 }
 
 void check_diagnostic(std::string_view source, std::size_t line, std::size_t column,
-                      std::string_view expected) {
+                      std::string_view expected, std::string_view code = "DTESSL2001") {
   const auto analysis = analyze_source(source, "test://verification", 1);
   try {
     (void)parse(source);
   } catch (const Error& error) {
     require(error.line() == line && error.column() == column &&
                 std::string_view(error.what()).find(expected) != std::string_view::npos,
-            "unexpected first verification error or location");
+            "unexpected first diagnostic or location");
     require(!analysis.valid() && analysis.diagnostics.size() == 1,
-            "language analysis must report the first verification error");
+            "language analysis must report the first error");
     const auto& diagnostic = analysis.diagnostics.front();
-    require(diagnostic.code == "DTESSL2001" && diagnostic.message == error.what() &&
+    require(diagnostic.code == code && diagnostic.message == error.what() &&
                 diagnostic.range.start.line == line && diagnostic.range.start.column == column,
-            "language analysis and parse disagree on the first verification error");
+            "language analysis and parse disagree on the first error");
     return;
   }
-  throw Error("verification accepted an invalid program");
+  throw Error("parse accepted an invalid program");
+}
+
+void check_lowering() {
+  constexpr auto source = R"(state A @ lane initial:
+  value: int = 0
+state B @ lane:
+  value: int = 1
+relation Ready @ lane:
+  A
+relation Zero @ lane:
+  A [where=(value = 0)]
+relation Busy @ lane:
+  B
+transition Move:
+  (Ready, Zero | Busy) -> B @ lane:
+    set @ lane:
+      value = before.value + 1
+)";
+  const auto analysis = analyze_source(source, "test://lowering", 3);
+  require(analysis.valid() && !analysis.highlights.empty(), "valid relation union rejected");
+  const auto program = parse(source);
+  const auto run = [&](SolverEncoding encoding) {
+    Engine engine(program, encoding);
+    const auto first = engine.step({"Move", {}});
+    const auto second = engine.step({"Move", {}});
+    require(first.transition == "Move.Ready_and_Zero" && second.transition == "Move.Busy" &&
+                first.state.at("value").as_int() == 1 && second.state.at("value").as_int() == 2,
+            "relation union lost branch order, state bindings or shared assignments");
+    return std::pair{first, second};
+  };
+  require(run(SolverEncoding::DenseIds) == run(SolverEncoding::ReferenceStrings),
+          "lowered relation decisions differ across encodings");
+  check_diagnostic(R"(state A @ lane initial:
+  value: string = "abc
+)", 2, 19, "unterminated string", "DTESSL1001");
+  check_diagnostic("state A;\ntrans A -> Z;\n", 2, 1,
+                   "compact model references unknown state 'Z'", "DTESSL1002");
+}
+
+void check_missing_relation() {
+  check_diagnostic(R"(state A @ lane initial:
+  value: int = 0
+relation Ready @ lane:
+  A
+transition Move:
+  Ready, Missing -> A @ lane
+)", 6, 10, "unknown state relation 'Missing'", "DTESSL1002");
 }
 
 void check_unknown_wildcard() {
@@ -307,6 +354,8 @@ int main(int argc, char** argv) {
     else if (suite == "capture") check_capture();
     else if (suite == "instances") check_instances();
     else if (suite == "routes") check_routes();
+    else if (suite == "lowering") check_lowering();
+    else if (suite == "missing_relation") check_missing_relation();
     else if (suite == "wildcard") check_unknown_wildcard();
     else if (suite == "verification_order") check_verification_order();
     else return 2;

@@ -593,7 +593,6 @@ struct ProcedureDeclaration {
   std::string name;
   std::string initial_context;
   std::vector<StateBinding> initial_states;
-  std::vector<Transition> anonymous_transitions;
   CaptureBindings captures;
   std::size_t line{0};
   std::size_t column{0};
