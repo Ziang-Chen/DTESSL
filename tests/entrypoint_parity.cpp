@@ -347,6 +347,32 @@ transition Reset():
                    11, 82, "type exceeds recursion depth limit", "DTESSL1002");
 }
 
+void check_evaluation() {
+  // The generator must see the event parameter on every resume. Neither the
+  // first witness nor a previously scored row may shadow the next projection.
+  const auto program = parse(R"(state S initial:
+  items: set<int> = {1, 2}
+  seen: bool = false
+  first: bool = false
+  largest: option<int> = none
+transition Probe @ Probe(x: int):
+  from S
+  to S:
+    seen = (E x in {x + y: y in before.items}: x = 12) and x = 10
+    first = (E x in {x + y: y in before.items}: x = 11) and x = 10
+    largest = select x in relation{x + y: y in before.items} where true by lex(0 - x)
+)");
+  for (const auto encoding : {SolverEncoding::DenseIds, SolverEncoding::ReferenceStrings}) {
+    Engine engine(program, encoding);
+    const auto step = engine.step({"Probe", {{"x", std::int64_t{10}}}});
+    require(step.state.at("seen").as_bool(), "quantifier changed a later projection");
+    require(step.state.at("first").as_bool(), "early exit leaked the first witness");
+    const auto& largest = step.state.at("largest").as_variant();
+    require(largest.constructor == "some" && largest.payload.at(0).as_int() == 12,
+            "select reused a previous row in its generator");
+  }
+}
+
 void check_missing_relation() {
   check_diagnostic(R"(state A @ lane initial:
   value: int = 0
@@ -420,6 +446,7 @@ int main(int argc, char** argv) {
     else if (suite == "routes") check_routes();
     else if (suite == "lowering") check_lowering();
     else if (suite == "inference_scopes") check_inference_scopes();
+    else if (suite == "evaluation") check_evaluation();
     else if (suite == "type_syntax") check_type_syntax();
     else if (suite == "missing_relation") check_missing_relation();
     else if (suite == "wildcard") check_unknown_wildcard();

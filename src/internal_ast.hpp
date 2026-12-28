@@ -694,11 +694,6 @@ struct Environment {
   std::string lexical_context;
 };
 
-struct Fragment {
-  std::vector<std::size_t> entries;
-  std::vector<std::size_t> exits;
-};
-
 // Shared type checks, program lookups and the frontend verification entrypoint.
 // Pass-specific helpers stay private to the verifier (verification.hpp).
 void verify_program(Program::Impl& program);
@@ -732,14 +727,9 @@ std::map<std::string, Value, std::less<>> initial_values(const State& state);
 void verify_invariants(const State& state,
                        const std::map<std::string, Value, std::less<>>& values,
                        std::uint64_t round);
-Fragment build_plan(const std::shared_ptr<ActionExpr>& action,
-                    Environment& environment, const State& state,
-                    ActionPlan& plan,
-                    std::unordered_set<std::string>& labels,
-                    const DoRegistry& dos, std::string label_prefix = {},
-                    std::string inherited_context = {},
-                    const DoDeclaration* active_do = nullptr,
-                    std::set<std::string, std::less<>> expansion = {});
+ActionPlan build_action_plan(const std::shared_ptr<ActionExpr>& action,
+                             Environment& environment, const State& state,
+                             const DoRegistry& dos);
 void validate_event(const Transition& transition, const Event& event,
                     const TypeRegistry& types);
 
@@ -782,37 +772,8 @@ Value evaluate_relation_match(const Expr& expression, Value left, Value right);
 // Lazy relation/comprehension and relation-algebra operations (relation_semantics.cpp)
 using CollectionVisitor = std::function<bool(const Value&)>;
 
-struct RelationValueKeyLess {
-  bool operator()(const Value& left, const Value& right) const {
-    return canonical_compare(left, right) < 0;
-  }
-};
-
-Value relation_equality_key(const Value& value);
 bool relation_contains_row(const ValueRelation& relation,
                            const ValueTuple& row);
-std::vector<Value> unary_collection_values(const Value& collection);
-bool relation_subset_of(const ValueRelation& left, const ValueRelation& right);
-bool relation_disjoint_from(const ValueRelation& left,
-                            const ValueRelation& right);
-bool relation_is_functional(const ValueRelation& relation,
-                            bool inverse = false);
-bool relation_is_symmetric(const ValueRelation& relation);
-bool relation_is_antisymmetric(const ValueRelation& relation);
-bool relation_is_transitive(const ValueRelation& relation);
-ValueRelation relation_transitive_closure(ValueRelation base);
-bool relation_is_reflexive(const ValueRelation& relation,
-                           const std::vector<Value>& domain);
-bool relation_is_irreflexive(const ValueRelation& relation);
-bool relation_is_acyclic(const ValueRelation& relation);
-bool relation_covers_carrier(const ValueRelation& relation,
-                             const std::vector<Value>& carrier,
-                             std::size_t column);
-bool relation_is_between_carriers(const ValueRelation& relation,
-                                  const std::vector<Value>& domain,
-                                  const std::vector<Value>& codomain);
-bool relation_is_total_order(const ValueRelation& relation,
-                             const std::vector<Value>& carrier);
 bool relation_membership(const RelationDeclaration& declaration,
                          const Value& subject, Environment& environment);
 bool visit_comprehension(const ExprPtr& expression, Environment& environment,

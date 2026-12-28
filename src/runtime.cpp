@@ -593,14 +593,7 @@ ParallelStepResult Engine::step_inputs_at(
       }
       if (route.action) {
         const State& source = find_state(program, route.from.front().state_id);
-        std::unordered_set<std::string> labels;
-        build_plan(route.action, environment, source, decision.actions,
-                   labels, program.dos);
-        std::sort(decision.actions.dependencies.begin(), decision.actions.dependencies.end());
-        decision.actions.dependencies.erase(
-            std::unique(decision.actions.dependencies.begin(),
-                        decision.actions.dependencies.end()),
-            decision.actions.dependencies.end());
+        decision.actions = build_action_plan(route.action, environment, source, program.dos);
       }
       if (transition.optimized_score) {
         auto score_state = values_;

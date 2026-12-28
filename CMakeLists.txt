@@ -34,6 +34,9 @@ add_library(dtessl
   src/program_index.cpp
   src/route_verifier.cpp
   src/evaluator.cpp
+  src/collection_evaluator.cpp
+  src/relation_algebra.cpp
+  src/action_plan.cpp
   src/semantics.cpp
   src/relation_semantics.cpp
   src/runtime.cpp
@@ -54,9 +57,12 @@ add_library(dtessl
 #   verifier          verification order, invariants, traces and claims
 #   verification.hpp  private pass interfaces for typing, dependencies, actions,
 #                     state/route indexing and route validation
-#   evaluator         expression evaluation and action plan construction
+#   evaluator         expression dispatch, name resolution and local bindings
+#   collection_evaluator quantifiers, selection, counts and set operations
+#   action_plan       action expansion and canonical dependency ordering
 #   semantics         stable typed relations and Property dispositions
-#   relation_semantics lazy comprehensions, indexed joins/closure and plan cache
+#   relation_semantics lazy comprehensions, membership and plan cache
+#   relation_algebra  indexed joins, closure and relation properties
 #   runtime           procedure/replay orchestration and slice verification
 #   capture_semantics occurrence/causal/temporal capture selection
 #   trace_semantics   finite trace interpretation
@@ -100,7 +106,7 @@ if(DTESSL_BUILD_TESTS)
   add_executable(dtessl_parity_tests tests/entrypoint_parity.cpp)
   target_link_libraries(dtessl_parity_tests PRIVATE dtessl)
   foreach(suite IN ITEMS verification capture instances routes wildcard verification_order
-                         lowering missing_relation inference_scopes type_syntax)
+                         lowering missing_relation inference_scopes type_syntax evaluation)
     add_test(NAME dtessl.parity_${suite} COMMAND dtessl_parity_tests ${suite})
   endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)
