@@ -11,6 +11,42 @@ Updated: 2026-12-28, Asia/Shanghai
 - Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
 - Stop orders: none
 
+## Second architecture cleanup after v0.4.12
+
+Requested 2026-12-28. Consolidate route storage and candidate preparation
+before splitting the verifier. Compare against main at `716f3d4`. Keep
+external integration and the public API unchanged. Gate integration on the
+full regression suite and the exhaustive oracle.
+
+- [x] `b192af9` replaced first-branch and alternative storage with one route
+  table. `dtessl.parity_routes` exercises an early tie followed by a higher
+  score, failed construction and rollback, wildcard routing, input identity
+  and causal predecessors under both encodings.
+- [x] `dtessl.parity_wildcard` reproduces an invalid second branch that the
+  baseline silently dropped. The installed CLI now exits 1 and identifies
+  the unknown context at line 7, column 17. Parsing and analysis agree.
+- [x] `c33e94a` split verification into private translation units.
+  `dtessl.parity_verification_order` checks the first diagnostic as five
+  separate errors are repaired. The solver boundary test checks a two-hop
+  derived relation across consecutive rounds with unchanged input state.
+  Both probes also passed against the baseline library.
+- [x] Clean macOS arm64 Apple Clang 21 builds with warnings as errors passed
+  79/79 in Release and 79/79 in Debug with ASan and UBSan. Each encoding ran
+  the same 4,096 three-state models (512 graphs × 8 labelings). No mismatches
+  for always, eventually, within(2), cold or warm bounded results. Cold and
+  warm outcomes always agreed. Every reported counterexample was validated.
+- [x] All ten public headers compiled independently. Re-linked the four
+  original C++ test executables from baseline objects against the new static
+  library and passed all 11 invocations. All 58 baseline CLI cases matched
+  exit status, stdout and stderr byte-for-byte. All seven CMake CLI checks
+  passed with the installed executable. Both installations also accepted
+  all 32 tracked examples with identical output.
+- [x] With the same compiler and Release flags, the installed CLI decreased
+  from 2,284,552 to 2,270,504 bytes. The static archive increased from
+  3,411,280 to 3,526,672 bytes. The verifier entry file shrank from 2,711 to
+  199 lines. Counting the new modules, `src/` and `include/` together went
+  from 18,855 to 18,617 lines. These figures exclude tests and documentation.
+
 ## Architecture cleanup after v0.4.12
 
 Requested 2026-12-28. Remove redundant execution and parser structures while

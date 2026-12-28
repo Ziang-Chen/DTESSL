@@ -5,6 +5,15 @@ Semantic Versioning. See `docs/VERSIONING.md`.
 
 ## Unreleased
 
+- Store all transition branches in one ordered route table. Share verified
+  bindings with candidate selection and keep only the current best proposal
+  while still checking every enabled branch for errors.
+- Reject a wildcard source with an unknown context at its source location,
+  including when other branches of the same transition are valid.
+- Split static verification into private passes. Preserve diagnostic order
+  across parsing and source analysis. Propagate time dependencies during the
+  same traversal that rejects recursive relation rules.
+
 - Separate parsing, verification, typed evaluation and values. Keep the
   embedding API available through `solver.hpp`. Language analysis now checks
   every initial invariant, matching `parse`.

@@ -16,7 +16,14 @@ The implementation follows the same stability boundary:
 | --- | --- | --- |
 | `internal_ast.hpp` | private typed AST and internal semantic boundaries | medium |
 | `frontend.cpp` | lexer, parser, syntax lowering and diagnostics | high |
-| `verifier.cpp` | type/domain checks, verified routes and initial invariants | medium |
+| `verifier.cpp` | pass order, invariant checks, traces and Claims | medium |
+| `verification.hpp` | private pass interfaces | low |
+| `type_system.cpp` | type identity, value checks and finite domains | low |
+| `expression_types.cpp` | expression inference, lexical scope and temporal typing | medium |
+| `dependency_analysis.cpp` | reads, purity, relation and function graphs, cache eligibility | medium |
+| `action_verifier.cpp` | action ports, named do contracts and route actions | medium |
+| `program_index.cpp` | state IDs, aliases, raw keys, event and route indexes | low |
+| `route_verifier.cpp` | state templates, branch expansion, binding and transition checks | medium |
 | `evaluator.cpp` | typed expressions, invariants and action proposals | medium |
 | `value.cpp` | Value construction, canonical ordering and text | low |
 | `semantics.cpp` | typed relations plus Property truth/failure disposition | low |
@@ -87,9 +94,20 @@ longer compiled by constructing a synthetic Claim declaration.
 ## Transition expansion
 
 The verified Program owns stable context, state, transition and route IDs.
-Production matching uses dense active-location signatures; the original string
-and map matcher remains available as a semantic parity baseline. For each
-Embedding the Solver:
+A `RouteId` indexes `Transition::routes` after expanding aliases, ancestors and
+source wildcards. Each wildcard enumerates states in declaration order and
+requires a known context. The first branch uses the same representation as
+every later branch. Both indexes group routes by source contexts. Production
+uses dense IDs and the reference matcher looks up strings independently.
+
+A candidate borrows its transition and route from the immutable program.
+Preparation borrows the input and owns the writes, proposed actions and
+optional score. Selection compares one challenger at a time. It checks every
+enabled route before reporting a tie or incompatible scopes, so construction
+errors still abort the entire round. A higher score clears a previous tie.
+Only the selected proposal supplies the occurrence and causal predecessors.
+
+The Solver processes each Embedding in five steps.
 
 1. finds candidate transition groups by TransitionId;
 2. narrows routes by their source-context signature;
