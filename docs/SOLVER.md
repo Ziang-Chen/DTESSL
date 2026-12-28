@@ -14,11 +14,15 @@ The implementation follows the same stability boundary:
 
 | File | Ownership | Expected change rate |
 | --- | --- | --- |
-| `internal_ast.hpp` | private typed AST and internal semantic boundaries | medium |
+| `type_model.hpp` | type structure, nominal definitions and finite domains | low |
+| `expression_ast.hpp`, `expression_ast.cpp` | expression, action and temporal nodes and their builders | medium |
+| `program_ast.hpp` | state, route, trace and procedure declarations | medium |
+| `internal_ast.hpp` | complete private program layout and route indexes | low |
 | `frontend.cpp` | shared public entry points and diagnostic classification | low |
 | `lexer.cpp`, `lexer.hpp` | tokens, indentation, offsets and highlighting | medium |
-| `parser.cpp`, `parser.hpp` | declaration order, token cursor and common grammar | medium |
-| `declaration_parser.cpp`, `expression_parser.cpp` | declarations, types, literals, expressions, actions and temporal syntax | high |
+| `parser.cpp`, `parser.hpp` | declaration order and common block grammar | medium |
+| `type_parser.cpp`, `type_parser.hpp` | shared cursor, recursive type grammar, finite constraints and typed initial values | medium |
+| `declaration_parser.cpp`, `expression_parser.cpp` | declarations, expressions, actions and temporal syntax | high |
 | `state_parser.cpp`, `transition_parser.cpp`, `trace_parser.cpp` | schemas, transition branches, procedures, traces and Claims | high |
 | `compact_parser.cpp` | compact declaration syntax | medium |
 | `lowering.hpp`, `lowering.cpp` | schema expansion, relation composition and distributed captures | medium |
@@ -34,13 +38,17 @@ The implementation follows the same stability boundary:
 | `action_verifier.cpp` | action ports, named do contracts and route actions | medium |
 | `program_index.cpp` | state IDs, aliases, raw keys, event and route indexes | low |
 | `route_verifier.cpp` | state templates, branch expansion, binding and transition checks | medium |
-| `evaluator.cpp` | typed expressions, invariants and action proposals | medium |
+| `environment.hpp`, `evaluation.hpp` | lexical environment, scoped bindings and collection visitors | low |
+| `evaluator.cpp` | name resolution, expression dispatch and constructors | medium |
+| `collection_evaluator.cpp` | quantifiers, selection, counts, comprehensions and set updates | medium |
+| `action_plan.cpp` | named action expansion and canonical dependency ordering | low |
 | `value.cpp` | Value construction, canonical ordering and text | low |
-| `semantics.cpp` | typed relations plus Property truth/failure disposition | low |
-| `relation_semantics.cpp` | lazy comprehensions, indexed algebra/closure and plan cache | low |
+| `semantics.cpp` | instantaneous Property policy, relation matches, invariants and event validation | low |
+| `relation_semantics.cpp` | lazy enumeration, predicate membership and private plan cache | low |
+| `relation_algebra.cpp` | indexed joins, closure and relation properties | low |
 | `runtime.cpp` | Engine, procedure, replay and reduced-slice verification | medium |
 | `capture_semantics.cpp` | occurrence selection and procedure field projection | low |
-| `trace_semantics.cpp` | finite trace-position and temporal interpretation | low |
+| `trace_semantics.hpp`, `trace_semantics.cpp` | capture and monitor interfaces, finite trace-position and temporal interpretation | low |
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
 | `solver.cpp` | EmbeddingExpand × ClaimMonitor Product exploration | low |
 | `backend.cpp` | feature discovery and projection negotiation | low |
@@ -48,6 +56,11 @@ The implementation follows the same stability boundary:
 Value ordering and codecs compile without the AST. The private typed program
 uses `embedding.hpp` for its raw key layout. The public `solver.hpp` continues
 to include the embedding API. Only the solver consumes the search interface.
+The type parser and type system need only the type model. Inference and
+expression evaluation share expression nodes and the lexical environment.
+Passes that read program indexes include `internal_ast.hpp`. The relation
+cache stores its key comparison, bounds and lock in `relation_semantics.cpp`.
+A missing memo disables caching.
 
 ### Parsing and type inference
 
@@ -61,11 +74,29 @@ and named relation branches expand as they are parsed. Compact declarations
 wait for the complete set of axes and families. Capture aggregation follows
 compact lowering. Only the resulting program reaches verification.
 
+Declarations and expression type arguments use the same recursive parser.
+The caller selects the grammar site once. Fixed-width traits and finite
+domain suffixes belong to declarations. Expression type arguments keep
+their 64-level nesting limit. A unary `relation T` or `~T` binds a value of
+type `T`, while `relation<T>` binds a one-column tuple.
+
 Each inference call borrows the state, event, local and type environments.
 Binders create a local copy for their own scope. Errors keep the innermost
 available source location. Relation typing, evaluation and backend discovery
 use the same operation and property names. Dense ID and reference string
 route matching retain separate lookups.
+
+### Evaluation and scope
+
+Lazy comprehensions keep a private copy of the enclosing locals for the
+duration of enumeration. State and event data stay shared. A quantifier
+or `select` binds each yielded item in the consumer scope until the predicate
+or score finishes. This restores shadowed names before the next projection,
+including when a predicate exits early. For example, with event parameter
+`x = 10` and `items = {1, 2}`, the domain of
+`E x in {x + y: y in before.items}: x = 12` yields 11 and 12.
+Conversely, a generator named `x` stays private when a consumer named `z`
+reads the original event parameter.
 
 Predicate evaluation has one typed route. Surface equality/order/membership
 operators (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `~`) lower to the

@@ -5,6 +5,16 @@ Semantic Versioning. See `docs/VERSIONING.md`.
 
 ## Unreleased
 
+- Share the type grammar between declarations and expression arguments.
+  Preserve finite declaration constraints and the two unary relation forms.
+- Fix shadowing in lazy comprehensions. A quantifier or `select` can no
+  longer change subsequent projections, and generator bindings stay out of
+  consumer predicates and scores.
+- Separate expression evaluation, collection visitors, relation algebra and
+  action planning. Restrict the program header to the complete program and
+  its indexes. Add an optional comparison of Release archive bytes, clean
+  builds and incremental rebuilds in `tools/measure_build.py`.
+
 - Share the lexer, declaration parser, lowering and verification pipeline
   between `parse` and `analyze_source`. Diagnose an unknown relation inside
   a conjunction or union at the offending identifier.

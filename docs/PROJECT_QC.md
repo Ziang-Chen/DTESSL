@@ -11,6 +11,76 @@ Updated: 2026-12-28, Asia/Shanghai
 - Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
 - Stop orders: none
 
+## Fourth architecture cleanup after v0.4.12
+
+Requested 2026-12-28. Unify type syntax, then split evaluation and narrow
+the private AST header. Keep the independent reference encoding. Measure
+archive size and compilation time alongside regression and exhaustive
+checks before merging and pushing. Baseline `3ee0c59`, candidate `371a0dd`.
+
+- [x] `4f9984d` shares recursive type syntax. The new type parity test also
+  passed against the baseline. It covers nested types, finite traits,
+  direct and tuple relation rows, diagnostics and the argument depth limit.
+- [x] `0bb4e25` and `1a19bfa` isolate both sides of lazy enumeration.
+  With event parameter 10 and items 1 and 2, the old CLI missed the second
+  witness and selected 13. The new CLI finds the witness and selects 12.
+  In the reverse shadowing case, the old filter returned no row and the
+  new filter selects 2. `dtessl.parity_evaluation` exercises both encodings.
+- [x] `4b1b1ef` separates type, expression, declaration and complete program
+  dependencies. The recursive type operations and node builders now compile
+  once. `evaluator.cpp` went from 854 to 279 lines and `internal_ast.hpp` from
+  910 to 61. Including every new module, `src/` and `include/` went from
+  18,557 to 18,502 lines. No public header changed.
+- [x] Release and Debug with ASan and UBSan passed 84/84 each with warnings
+  as errors. Dense IDs and reference strings retain separate route lookups.
+  Each covered the same 512 directed graphs times eight labelings. The
+  independent oracle found zero differences for always, eventually, within,
+  cold and warm, and zero cache disagreements. The oracle is unchanged.
+- [x] Compiled 10 public and 16 private headers separately. Four baseline
+  test object files linked to the new library passed all 17 invocations.
+  The installed CLI matched baseline status, stdout and stderr in 58 cases
+  and 32 additional example checks. Seven CMake checks passed.
+- [x] One C++ client compared both libraries on 324 distinct inputs including
+  examples, malformed and truncated sources, test fixtures and type syntax
+  combinations. Both accepted 113 and rejected 211. Highlights, diagnostics
+  and locations, parser outcomes, features and ordered search plans matched.
+  The two intentional runtime changes above were checked through replay.
+
+### Build acceptance
+
+Run `python3 tools/measure_build.py 3ee0c59 HEAD -j 6 --runs 3` from the
+repository with two trusted commits. The optional tool uses disposable Git
+archives and Unix Makefiles. It needs Python 3 only for measurement.
+Use the same compiler, options and job count for both commits. Record byte
+counts, clean build time and the number and time of objects rebuilt after
+each edit. Investigate regressions and report the range with the median.
+A local wall time has no portable pass/fail threshold.
+
+Apple Clang 21 on macOS arm64, CMake Release with `-Werror`, static
+`dtessl` target, six jobs. Each revision had one warm-up followed by three
+alternating measured pairs. Elapsed seconds include the archive step.
+Configuration, timestamp waits, CLI and tests are outside the timed builds.
+The tool checks the compiler dependency files against actual rebuild counts.
+Earlier trials that skipped recent objects on Make 3.81 were discarded.
+
+| Measure | Baseline | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| Static archive (bytes) | 3,849,040 | 3,777,672 | -1.9% |
+| Installed CLI (bytes) | 2,250,456 | 2,217,992 | -1.4% |
+| Clean (s) | 11.213 (11.193–11.946), 36 obj. | 11.638 (11.155–12.977), 41 obj. | +3.8% |
+| `evaluator.cpp` (s) | 1.635 (1.425–1.676), 1 obj. | 1.723 (1.059–2.852), 1 obj. | +5.4% |
+| `Program::Impl` (s) | 10.035 (9.046–10.642), 29 obj. | 5.602 (5.348–6.766), 14 obj. | -44.2% |
+| `DataType` (s) | 8.444 (7.821–17.319), 29 obj. | 9.321 (7.846–10.829), 34 obj. | +10.4% |
+
+The `Program::Impl` edit touches `internal_ast.hpp` in both versions.
+A `DataType` edit touches the old shared header or the new `type_model.hpp`.
+These are separate probes. The full build has five more translation units,
+and a change to the shared type definition still reaches 34 of 41 units.
+Only the program layout probe has non-overlapping time ranges. The other
+three medians rose and the samples overlap. Treat these as build costs
+to monitor, especially the wider dependency on the type model. The
+measurements do not establish a general clean-build speedup.
+
 ## Third architecture cleanup after v0.4.12
 
 Requested 2026-12-28. Split frontend syntax and lowering before decomposing
