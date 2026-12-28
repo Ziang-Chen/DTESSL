@@ -83,9 +83,9 @@ class RoundDependencies {
       }
     }
     for (const auto& transition : program_.transitions) {
-      if (reads(transition.optimized_score) || route_reads(transition)) return true;
-      for (const auto& alternative : transition.alternatives) {
-        if (route_reads(alternative)) return true;
+      if (reads(transition.optimized_score)) return true;
+      for (const auto& route : transition.routes) {
+        if (route_reads(route)) return true;
       }
     }
     return false;
@@ -126,8 +126,7 @@ class RoundDependencies {
            reads(program_.dos.at(action->function).body);
   }
 
-  template<class Route>
-  bool route_reads(const Route& route) {
+  bool route_reads(const TransitionRoute& route) {
     if (reads(route.condition) || reads(route.obligation) || reads(route.action)) {
       return true;
     }
@@ -218,17 +217,8 @@ std::optional<std::vector<TransitionObligationSpec>> compile_obligations(
     return true;
   };
   for (const Transition& transition : program.transitions) {
-    const std::string base =
-        transition.name +
-        (transition.case_name.empty() ? "" : "." + transition.case_name);
-    if (!add_obligation(base, transition.obligation)) {
-      return std::nullopt;
-    }
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      const std::string path =
-          transition.name +
-          (alternative.name.empty() ? "" : "." + alternative.name);
-      if (!add_obligation(path, alternative.obligation)) {
+    for (const auto& route : transition.routes) {
+      if (route.obligation && !add_obligation(transition.path(route), route.obligation)) {
         return std::nullopt;
       }
     }

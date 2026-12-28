@@ -1988,23 +1988,15 @@ void verify_program(Program::Impl& program) {
       throw Error("duplicate transition '" + transition.name + "'", transition.line,
                   transition.column);
     }
-    if (transition.from.empty() || transition.to.empty()) {
+    if (transition.routes.empty() || transition.routes.front().from.empty() ||
+        transition.routes.front().to.empty()) {
       throw Error("transition '" + transition.name + "' needs from and to", transition.line,
                   transition.column);
     }
     // Expand source-side wildcard patterns to a finite, statically known set
     // of executable alternatives. Target patterns remain forbidden.
-    std::vector<TransitionAlternative> raw_routes;
-    raw_routes.push_back(TransitionAlternative{transition.case_name,
-                                               transition.from, transition.to,
-                                               transition.condition, transition.action,
-                                               transition.obligation, {}, {},
-                                               transition.route_context,
-                                               transition.relation_constraints});
-    raw_routes.insert(raw_routes.end(), transition.alternatives.begin(),
-                      transition.alternatives.end());
     std::map<std::string, std::pair<std::size_t, std::size_t>, std::less<>> case_names;
-    for (const TransitionAlternative& route : raw_routes) {
+    for (const TransitionRoute& route : transition.routes) {
       if (!route.name.empty()) {
         const auto location = std::pair{route.from.front().line, route.from.front().column};
         const auto [found, inserted] = case_names.emplace(route.name, location);
@@ -2014,9 +2006,8 @@ void verify_program(Program::Impl& program) {
         }
       }
     }
-    std::vector<TransitionAlternative> expanded_routes;
-    for (const TransitionAlternative& raw : raw_routes) {
-      TransitionAlternative recursive = raw;
+    std::vector<TransitionRoute> expanded_routes;
+    for (TransitionRoute& recursive : transition.routes) {
       const auto normalize_structural_aliases =
           [&](std::vector<StateBinding>& bindings) {
             std::vector<StateBinding> normalized;
@@ -2117,6 +2108,10 @@ void verify_program(Program::Impl& program) {
             }
           }
         }
+        if (choices.empty()) {
+          throw Error("wildcard state pattern references unknown context @" + binding.context,
+                      binding.line, binding.column);
+        }
         std::vector<std::vector<StateBinding>> next;
         for (const auto& source : sources) {
           for (const StateBinding& choice : choices) {
@@ -2128,61 +2123,23 @@ void verify_program(Program::Impl& program) {
         sources = std::move(next);
       }
       for (auto& source : sources) {
-        expanded_routes.push_back(TransitionAlternative{
+        expanded_routes.push_back(TransitionRoute{
             recursive.name, std::move(source), recursive.to,
             recursive.condition, recursive.action,
             recursive.obligation, {}, {}, recursive.lexical_context,
             recursive.relation_constraints});
       }
     }
-    transition.from = std::move(expanded_routes.front().from);
-    transition.to = std::move(expanded_routes.front().to);
-    transition.case_name = std::move(expanded_routes.front().name);
-    transition.condition = std::move(expanded_routes.front().condition);
-    transition.action = std::move(expanded_routes.front().action);
-    transition.obligation = std::move(expanded_routes.front().obligation);
-    transition.route_context = std::move(expanded_routes.front().lexical_context);
-    transition.relation_constraints =
-        std::move(expanded_routes.front().relation_constraints);
-    transition.alternatives.assign(
-        std::make_move_iterator(expanded_routes.begin() + 1),
-        std::make_move_iterator(expanded_routes.end()));
-    struct RouteRef {
-      std::vector<StateBinding>* sources;
-      std::vector<TransitionTarget>* targets;
-      ExprPtr* condition;
-      std::shared_ptr<ActionExpr>* action;
-      TemporalExprPtr* obligation;
-      std::set<std::string, std::less<>>* reads;
-      std::set<std::string, std::less<>>* writes;
-      std::string* lexical_context;
-      std::vector<RelationConstraint>* relation_constraints;
-    };
-    std::vector<RouteRef> routes;
-    routes.push_back(RouteRef{&transition.from, &transition.to,
-                              &transition.condition, &transition.action,
-                              &transition.obligation,
-                              &transition.reads, &transition.writes,
-                              &transition.route_context,
-                              &transition.relation_constraints});
-    for (TransitionAlternative& alternative : transition.alternatives) {
-      routes.push_back(RouteRef{&alternative.from, &alternative.to,
-                                &alternative.condition, &alternative.action,
-                                &alternative.obligation,
-                                &alternative.reads, &alternative.writes,
-                                &alternative.lexical_context,
-                                &alternative.relation_constraints});
-    }
+    transition.routes = std::move(expanded_routes);
+    auto& routes = transition.routes;
     const bool legacy_single = std::all_of(
         routes.begin(), routes.end(), [&](const auto& route) {
-          return route.sources->size() == 1U && route.targets->size() == 1U;
+          return route.from.size() == 1U && route.to.size() == 1U;
         });
     TypeEnvironment state_types;
-    for (RouteRef& route : routes) {
-      auto* sources = route.sources;
-      auto* targets = route.targets;
+    for (TransitionRoute& route : routes) {
       std::set<std::string, std::less<>> source_contexts;
-      for (StateBinding& binding : *sources) {
+      for (StateBinding& binding : route.from) {
         const State& source = find_state(program, binding.state);
         if (binding.context.empty()) binding.context = source.context;
         binding.context_id = source.context_id;
@@ -2206,7 +2163,7 @@ void verify_program(Program::Impl& program) {
         }
       }
       std::set<std::string, std::less<>> target_contexts;
-      for (TransitionTarget& target : *targets) {
+      for (TransitionTarget& target : route.to) {
         const State& state = find_state(program, target.binding.state);
         if (target.binding.context.empty()) target.binding.context = state.context;
         target.binding.context_id = state.context_id;
@@ -2246,20 +2203,20 @@ void verify_program(Program::Impl& program) {
         }
       }
     }
-    const auto route_state_types = [&](const RouteRef& route) {
+    const auto route_state_types = [&](const TransitionRoute& route) {
       TypeEnvironment result;
-      for (const StateBinding& binding : *route.sources) {
+      for (const StateBinding& binding : route.from) {
         const State& source = find_state(program, binding.state);
         for (const Field& field : source.fields) {
           result.emplace(state_key(binding.context, field.name), field.type);
           if (legacy_single) result.emplace(field.name, field.type);
         }
       }
-      return lexical_context_types(result, *route.lexical_context,
+      return lexical_context_types(result, route.lexical_context,
                                    transition.line, transition.column);
     };
-    for (RouteRef& route : routes) {
-      for (RelationConstraint& constraint : *route.relation_constraints) {
+    for (TransitionRoute& route : routes) {
+      for (RelationConstraint& constraint : route.relation_constraints) {
         TypeEnvironment constraint_types;
         for (StateBinding& binding : constraint.pattern) {
           const State& source = find_state(program, binding.state);
@@ -2292,7 +2249,7 @@ void verify_program(Program::Impl& program) {
           }
           constraint.reads = std::move(qualified);
         }
-        route.reads->insert(constraint.reads.begin(), constraint.reads.end());
+        route.reads.insert(constraint.reads.begin(), constraint.reads.end());
       }
     }
     TypeEnvironment optimization_types;
@@ -2340,16 +2297,16 @@ void verify_program(Program::Impl& program) {
       throw Error("transition @ scope requires optimized_score",
                   transition.line, transition.column);
     }
-    for (const RouteRef& route : routes) {
+    for (const TransitionRoute& route : routes) {
       const TypeEnvironment local_types = route_state_types(route);
-      if (infer_type(*route.condition, local_types, event_types, {}, program.types).kind !=
+      if (infer_type(route.condition, local_types, event_types, {}, program.types).kind !=
           DataType::Kind::Bool) {
         throw Error("where clause in transition '" + transition.name + "' must be bool",
-                    (*route.condition)->line, (*route.condition)->column);
+                    route.condition->line, route.condition->column);
       }
-      if (*route.obligation) {
+      if (route.obligation) {
         TypeEnvironment obligation_types = local_types;
-        for (const TransitionTarget& target : *route.targets) {
+        for (const TransitionTarget& target : route.to) {
           const State& target_state = find_state(program, target.binding.state);
           for (const Field& field : target_state.fields) {
             const std::string qualified =
@@ -2364,13 +2321,13 @@ void verify_program(Program::Impl& program) {
             if (legacy_single) obligation_types.emplace(field.name, field.type);
           }
         }
-        verify_temporal_expression(*route.obligation, obligation_types,
+        verify_temporal_expression(route.obligation, obligation_types,
                                    program.types);
       }
     }
-    for (const RouteRef& route : routes) {
+    for (const TransitionRoute& route : routes) {
       const TypeEnvironment local_types = route_state_types(route);
-      for (const TransitionTarget& target : *route.targets) {
+      for (const TransitionTarget& target : route.to) {
        const State& target_state = find_state(program, target.binding.state);
        std::unordered_set<std::string> assigned;
        for (const Assignment& assignment : target.assignments) {
@@ -2406,13 +2363,13 @@ void verify_program(Program::Impl& program) {
             }
             for (const auto& child : action->children) require_context(child);
           };
-      for (const RouteRef& route : routes) require_context(*route.action);
+      for (const TransitionRoute& route : routes) require_context(route.action);
     }
-    for (const RouteRef& route : routes) {
+    for (const TransitionRoute& route : routes) {
       const TypeEnvironment local_types = route_state_types(route);
       std::unordered_set<std::string> labels;
       try {
-        verify_action(*route.action, local_types, event_types, {}, labels,
+        verify_action(route.action, local_types, event_types, {}, labels,
                       program.types, action_ports, program.dos);
       } catch (const Error& error) {
         if (error.line() != 0) throw;
@@ -2422,42 +2379,42 @@ void verify_program(Program::Impl& program) {
 
     std::set<std::string, std::less<>> shadowed;
     for (const Parameter& parameter : transition.parameters) shadowed.insert(parameter.name);
-    for (const RouteRef& route : routes) {
+    for (TransitionRoute& route : routes) {
      const TypeEnvironment local_types = route_state_types(route);
-     collect_reads(*route.condition, local_types, shadowed, *route.reads);
-     for (const TransitionTarget& target : *route.targets) {
+     collect_reads(route.condition, local_types, shadowed, route.reads);
+     for (const TransitionTarget& target : route.to) {
       const State& target_state = find_state(program, target.binding.state);
       for (const Assignment& assignment : target.assignments) {
-        route.writes->insert(legacy_single
+        route.writes.insert(legacy_single
                                  ? assignment.field
                                  : state_key(target.binding.context, assignment.field));
-        collect_reads(assignment.value, local_types, shadowed, *route.reads);
+        collect_reads(assignment.value, local_types, shadowed, route.reads);
       }
       const auto matching_source = std::find_if(
-          route.sources->begin(), route.sources->end(), [&](const StateBinding& source) {
+          route.from.begin(), route.from.end(), [&](const StateBinding& source) {
             return source.context == target.binding.context &&
                    source.state == target.binding.state;
           });
-      if (matching_source == route.sources->end()) {
+      if (matching_source == route.from.end()) {
         for (const Field& field : target_state.fields) {
-          route.writes->insert(legacy_single
+          route.writes.insert(legacy_single
                                    ? field.name
                                    : state_key(target.binding.context, field.name));
         }
       }
      }
-     collect_action_reads(*route.action, local_types, shadowed, *route.reads);
+     collect_action_reads(route.action, local_types, shadowed, route.reads);
      if (transition.optimized_score) {
        collect_reads(transition.optimized_score, optimization_types, shadowed,
-                     *route.reads);
+                     route.reads);
      }
-     if (!route.lexical_context->empty()) {
+     if (!route.lexical_context.empty()) {
        std::set<std::string, std::less<>> qualified;
-       for (const std::string& read : *route.reads) {
-         const std::string scoped = state_key(*route.lexical_context, read);
+       for (const std::string& read : route.reads) {
+         const std::string scoped = state_key(route.lexical_context, read);
          qualified.insert(local_types.contains(scoped) ? scoped : read);
        }
-       *route.reads = std::move(qualified);
+       route.reads = std::move(qualified);
      }
     }
   }
@@ -2470,13 +2427,10 @@ void verify_program(Program::Impl& program) {
     const Transition& transition = program.transitions[index];
     program.transition_index.emplace(transition.name, index);
     program.event_index[transition.event].push_back(index);
-    std::vector<const std::vector<StateBinding>*> sources{&transition.from};
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      sources.push_back(&alternative.from);
-    }
-    for (std::size_t route_index = 0; route_index < sources.size(); ++route_index) {
+    for (RouteId route_index = 0; route_index < transition.routes.size(); ++route_index) {
+      const auto& sources = transition.routes[route_index].from;
       std::vector<std::pair<std::string, std::string>> signature;
-      for (const StateBinding& binding : *sources[route_index]) {
+      for (const StateBinding& binding : sources) {
         signature.emplace_back(binding.context, binding.state);
       }
       std::sort(signature.begin(), signature.end());
@@ -2498,7 +2452,7 @@ void verify_program(Program::Impl& program) {
       bucket->routes[states].push_back(route_index);
 
       std::vector<std::pair<ContextId, StateId>> dense_signature;
-      for (const StateBinding& binding : *sources[route_index]) {
+      for (const StateBinding& binding : sources) {
         dense_signature.emplace_back(binding.context_id, binding.state_id);
       }
       std::sort(dense_signature.begin(), dense_signature.end());
@@ -2536,13 +2490,8 @@ void verify_program(Program::Impl& program) {
   names.clear();
   std::set<std::string, std::less<>> qualified_paths;
   for (const Transition& transition : program.transitions) {
-    if (!transition.case_name.empty()) {
-      qualified_paths.insert(transition.name + "." + transition.case_name);
-    }
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      if (!alternative.name.empty()) {
-        qualified_paths.insert(transition.name + "." + alternative.name);
-      }
+    for (const auto& route : transition.routes) {
+      if (!route.name.empty()) qualified_paths.insert(transition.path(route));
     }
   }
   for (TraceDeclaration& trace : program.traces) {

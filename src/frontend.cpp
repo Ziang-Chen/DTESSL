@@ -2551,6 +2551,13 @@ Transition Parser::transition(bool relation_plan) {
   const Token start = peek();
   expect(relation_plan ? "relation" : "transition");
   Transition result;
+  // The from/to syntax fills one route incrementally. A complete first
+  // branch replaces that slot, preserving legacy clause ordering.
+  result.routes.emplace_back();
+  const auto append_route = [&](TransitionRoute route) {
+    if (result.routes.front().from.empty()) result.routes.front() = std::move(route);
+    else result.routes.push_back(std::move(route));
+  };
   result.line = start.line;
   result.column = start.column;
   result.name = identifier();
@@ -2954,29 +2961,6 @@ Transition Parser::transition(bool relation_plan) {
       fail(peek(), "transition relation branch requires where, set, do, or ensure");
     }
   };
-  const auto append_template_route = [&](std::string label,
-                                      const std::vector<StateBinding>& sources,
-                                      const std::vector<TransitionTarget>& targets,
-                                      const ExprPtr& condition,
-                                      const std::shared_ptr<ActionExpr>& action,
-                                      const TemporalExprPtr& obligation,
-                                      std::string context,
-                                      std::vector<RelationConstraint> constraints) {
-    if (result.from.empty()) {
-      result.case_name = std::move(label);
-      result.from = sources;
-      result.to = targets;
-      result.condition = condition;
-      result.action = action;
-      result.obligation = obligation;
-      result.route_context = std::move(context);
-      result.relation_constraints = std::move(constraints);
-      return;
-    }
-    result.alternatives.push_back(TransitionAlternative{
-        std::move(label), sources, targets, condition, action, obligation,
-        {}, {}, std::move(context), std::move(constraints)});
-  };
   const auto is_named_relation_reference = [&]() {
     std::size_t offset = 0U;
     if (peek(offset).text == "|") ++offset;
@@ -2987,7 +2971,7 @@ Transition Parser::transition(bool relation_plan) {
   while (!at(TokenKind::Dedent)) {
     if (relation_plan && (at("{") || at("|") ||
                           at(TokenKind::Identifier))) {
-      if (match("|") && result.from.empty()) {
+      if (match("|") && result.routes.front().from.empty()) {
         fail(peek(), "relation template union needs a left pattern");
       }
       const Token branch_start = peek();
@@ -3021,8 +3005,8 @@ Transition Parser::transition(bool relation_plan) {
       } else if (!at("|")) {
         newline();
       }
-      append_template_route(std::move(label), sources, {}, condition, nullptr,
-                            nullptr, result.declaration_context, {});
+      append_route({std::move(label), std::move(sources), {}, std::move(condition),
+                    {}, {}, {}, {}, result.declaration_context, {}});
       continue;
     }
     if (relation_plan && at("<")) {
@@ -3031,11 +3015,11 @@ Transition Parser::transition(bool relation_plan) {
            "and every set update into a transition");
     }
     if (is_named_relation_reference()) {
-      if (!result.from.empty() && !result.relation_surface) {
+      if (!result.routes.front().from.empty() && !result.relation_surface) {
         fail(peek(), "transition cannot mix case/from syntax with named relations");
       }
       result.relation_surface = true;
-      if (match("|") && result.from.empty()) {
+      if (match("|") && result.routes.front().from.empty()) {
         fail(peek(), "transition relation union needs a left branch");
       }
       struct ParsedMatcher {
@@ -3151,20 +3135,20 @@ Transition Parser::transition(bool relation_plan) {
           label += constraint.name;
         }
         if (!explicit_label.empty()) label = explicit_label;
-        append_template_route(label, matcher.sources, targets, condition,
-                              action, obligation, result.declaration_context,
-                              std::move(matcher.constraints));
+        append_route({std::move(label), std::move(matcher.sources), targets,
+                      condition, action, obligation, {}, {}, result.declaration_context,
+                      std::move(matcher.constraints)});
       }
       continue;
     }
     if (at("<") || at("|")) {
-      if (!result.from.empty() && !result.relation_surface) {
+      if (!result.routes.front().from.empty() && !result.relation_surface) {
         fail(peek(), "transition cannot mix case/from syntax with relation branches");
       }
       result.relation_surface = true;
       for (;;) {
         if (match("|")) {
-          if (result.from.empty()) {
+          if (result.routes.front().from.empty()) {
             fail(peek(), "transition relation union needs a left branch");
           }
         }
@@ -3194,19 +3178,9 @@ Transition Parser::transition(bool relation_plan) {
           newline();
         }
 
-        if (result.from.empty()) {
-          result.case_name = std::move(label);
-          result.from = std::move(sources);
-          result.to = std::move(targets);
-          result.condition = std::move(condition);
-          result.action = std::move(action);
-          result.obligation = std::move(obligation);
-        } else {
-          result.alternatives.push_back(TransitionAlternative{
-              std::move(label), std::move(sources), std::move(targets),
-              std::move(condition), std::move(action), std::move(obligation),
-              {}, {}, {}, {}});
-        }
+        append_route({std::move(label), std::move(sources), std::move(targets),
+                      std::move(condition), std::move(action), std::move(obligation),
+                      {}, {}, {}, {}});
         if (!at("|")) break;
       }
       continue;
@@ -3215,7 +3189,6 @@ Transition Parser::transition(bool relation_plan) {
       if (result.relation_surface) {
         fail(peek(), "transition cannot mix relation branches with case syntax");
       }
-      bool first_route = result.from.empty();
       std::string case_name;
       if (!at("(")) case_name = identifier();
       auto sources = source_patterns();
@@ -3232,19 +3205,8 @@ Transition Parser::transition(bool relation_plan) {
       route_body(targets, condition, action, obligation, has_where, has_action);
       dedent();
       for (auto& source : sources) {
-        if (first_route) {
-          result.from = std::move(source);
-          result.to = targets;
-          result.case_name = case_name;
-          result.condition = condition;
-          result.action = action;
-          result.obligation = obligation;
-          first_route = false;
-        } else {
-          result.alternatives.push_back(TransitionAlternative{
-              case_name, std::move(source), targets, condition, action,
-              obligation, {}, {}, {}, {}});
-        }
+        append_route({case_name, std::move(source), targets, condition, action,
+                      obligation, {}, {}, {}, {}});
       }
       continue;
     }
@@ -3263,10 +3225,7 @@ Transition Parser::transition(bool relation_plan) {
         found->assignments.push_back(update);
       };
       const auto attach_all = [&](std::string_view context, const Assignment& update) {
-        attach(result.to, context, update);
-        for (TransitionAlternative& alternative : result.alternatives) {
-          attach(alternative.to, context, update);
-        }
+        for (auto& route : result.routes) attach(route.to, context, update);
       };
       if (match("@")) {
         const std::string context = identifier();
@@ -3294,12 +3253,12 @@ Transition Parser::transition(bool relation_plan) {
         newline();
         indent();
         while (!at(TokenKind::Dedent)) {
-          result.from.push_back(binding());
+          result.routes.front().from.push_back(binding());
           newline();
         }
         dedent();
       } else {
-        result.from.push_back(binding());
+        result.routes.front().from.push_back(binding());
         newline();
       }
       continue;
@@ -3322,7 +3281,7 @@ Transition Parser::transition(bool relation_plan) {
           } else {
             newline();
           }
-          result.to.push_back(std::move(target));
+          result.routes.front().to.push_back(std::move(target));
         }
         dedent();
       } else {
@@ -3333,7 +3292,7 @@ Transition Parser::transition(bool relation_plan) {
         indent();
         target.assignments = assignments();
         dedent();
-        result.to.push_back(std::move(target));
+        result.routes.front().to.push_back(std::move(target));
       }
       continue;
     }
@@ -3341,14 +3300,11 @@ Transition Parser::transition(bool relation_plan) {
       expect(":");
       ExprPtr global_condition = block_expression();
       if (result.relation_surface) {
-        result.condition = make_binary("and", std::move(result.condition),
-                                       global_condition);
-        for (TransitionAlternative& alternative : result.alternatives) {
-          alternative.condition = make_binary(
-              "and", std::move(alternative.condition), global_condition);
+        for (auto& route : result.routes) {
+          route.condition = make_binary("and", std::move(route.condition), global_condition);
         }
       } else {
-        result.condition = std::move(global_condition);
+        result.routes.front().condition = std::move(global_condition);
       }
       continue;
     }
@@ -3356,70 +3312,43 @@ Transition Parser::transition(bool relation_plan) {
       expect(":");
       std::shared_ptr<ActionExpr> global_action = block_action();
       if (result.relation_surface) {
-        const bool already_attached = result.action || std::any_of(
-            result.alternatives.begin(), result.alternatives.end(),
-            [](const TransitionAlternative& alternative) {
-              return static_cast<bool>(alternative.action);
-            });
+        const bool already_attached = std::any_of(
+            result.routes.begin(), result.routes.end(),
+            [](const auto& route) { return static_cast<bool>(route.action); });
         if (already_attached) {
           fail(peek(), "global do cannot overwrite a branch-local ActionPlan lowering");
         }
-        result.action = global_action;
-        for (TransitionAlternative& alternative : result.alternatives) {
-          alternative.action = global_action;
-        }
+        for (auto& route : result.routes) route.action = global_action;
       } else {
-        result.action = std::move(global_action);
+        result.routes.front().action = std::move(global_action);
       }
       continue;
     }
     if (match("ensure")) {
       expect(":");
       TemporalExprPtr obligation = block_temporal_expression();
-      if (result.obligation || std::any_of(
-              result.alternatives.begin(), result.alternatives.end(),
-              [](const TransitionAlternative& alternative) {
-                return static_cast<bool>(alternative.obligation);
-              })) {
+      if (std::any_of(result.routes.begin(), result.routes.end(),
+                      [](const auto& route) { return static_cast<bool>(route.obligation); })) {
         fail(peek(), "global ensure cannot overwrite a branch-local obligation");
       }
-      result.obligation = obligation;
-      for (TransitionAlternative& alternative : result.alternatives) {
-        alternative.obligation = obligation;
-      }
+      for (auto& route : result.routes) route.obligation = obligation;
       continue;
     }
     fail(peek(), "expected case, set, from, to, where, do, or ensure");
   }
   dedent();
   if (relation_plan) {
-    if (result.from.empty()) {
+    if (result.routes.front().from.empty()) {
       fail(start, "named state relation requires at least one matcher pattern");
     }
-    const bool owns_after = !result.to.empty() || std::any_of(
-        result.alternatives.begin(), result.alternatives.end(),
-        [](const TransitionAlternative& alternative) {
-          return !alternative.to.empty();
-        });
-    const bool owns_effect = result.action || std::any_of(
-        result.alternatives.begin(), result.alternatives.end(),
-        [](const TransitionAlternative& alternative) {
-          return static_cast<bool>(alternative.action);
-        });
-    const bool owns_obligation = result.obligation || std::any_of(
-        result.alternatives.begin(), result.alternatives.end(),
-        [](const TransitionAlternative& alternative) {
-          return static_cast<bool>(alternative.obligation);
-        });
-    if (owns_after || owns_effect || owns_obligation) {
+    if (std::any_of(result.routes.begin(), result.routes.end(), [](const auto& route) {
+          return !route.to.empty() || route.action || route.obligation;
+        })) {
       fail(start,
            "named relation is a pure current-Embedding template; attach "
            "after/set/do/ensure to a transition or Claim");
     }
-    result.route_context = result.declaration_context;
-    for (TransitionAlternative& alternative : result.alternatives) {
-      alternative.lexical_context = result.declaration_context;
-    }
+    for (auto& route : result.routes) route.lexical_context = result.declaration_context;
   }
   return result;
 }
@@ -3450,17 +3379,12 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
                          std::string(transition_name) + "'");
       }
       const auto has_named_path = [&](std::string_view path) {
-        return found->case_name == path ||
-               std::any_of(found->alternatives.begin(), found->alternatives.end(),
-                           [&](const TransitionAlternative& alternative) {
-                             return alternative.name == path;
-                           });
+        return std::any_of(found->routes.begin(), found->routes.end(),
+                           [&](const auto& route) { return route.name == path; });
       };
-      const bool declares_named_paths = !found->case_name.empty() ||
-          std::any_of(found->alternatives.begin(), found->alternatives.end(),
-                      [](const TransitionAlternative& alternative) {
-                        return !alternative.name.empty();
-                      });
+      const bool declares_named_paths = std::any_of(
+          found->routes.begin(), found->routes.end(),
+          [](const auto& route) { return !route.name.empty(); });
       if (case_name.empty() && declares_named_paths) {
         fail(peek(), "replay must name an exact path of transition '" +
                          std::string(transition_name) + "'");
@@ -3658,6 +3582,7 @@ Transition Parser::anonymous_transition(std::string_view procedure,
                                         std::size_t ordinal) {
   const Token start = peek();
   Transition result;
+  auto& route = result.routes.emplace_back();
   result.line = start.line;
   result.column = start.column;
   result.name = std::string(procedure) + "_lambda_" + std::to_string(ordinal);
@@ -3674,13 +3599,13 @@ Transition Parser::anonymous_transition(std::string_view procedure,
   };
   expect("(");
   if (!match(")")) {
-    do result.from.push_back(binding()); while (match(","));
+    do route.from.push_back(binding()); while (match(","));
     expect(")");
   }
   expect("->");
   expect("(");
   if (!match(")")) {
-    do result.to.push_back(TransitionTarget{binding(), {}}); while (match(","));
+    do route.to.push_back(TransitionTarget{binding(), {}}); while (match(","));
     expect(")");
   }
   expect(":");
@@ -3689,7 +3614,7 @@ Transition Parser::anonymous_transition(std::string_view procedure,
   while (!at(TokenKind::Dedent)) {
     if (match("where")) {
       expect(":");
-      result.condition = block_expression();
+      route.condition = block_expression();
       continue;
     }
     if (match("set")) {
@@ -3697,10 +3622,10 @@ Transition Parser::anonymous_transition(std::string_view procedure,
       const Token context_token = peek();
       const std::string context = identifier();
       const auto target = std::find_if(
-          result.to.begin(), result.to.end(), [&](const TransitionTarget& item) {
+          route.to.begin(), route.to.end(), [&](const TransitionTarget& item) {
             return item.binding.context == context;
           });
-      if (target == result.to.end()) {
+      if (target == route.to.end()) {
         fail(context_token, "anonymous transition set has no target @" + context);
       }
       expect(":");
@@ -3721,18 +3646,18 @@ Transition Parser::anonymous_transition(std::string_view procedure,
     }
     if (match("do")) {
       expect(":");
-      result.action = block_action();
+      route.action = block_action();
       continue;
     }
     if (match("ensure")) {
       expect(":");
-      result.obligation = block_temporal_expression();
+      route.obligation = block_temporal_expression();
       continue;
     }
     fail(peek(), "anonymous transition requires where, set, do, or ensure");
   }
   dedent();
-  if (result.from.empty() || result.to.empty()) {
+  if (route.from.empty() || route.to.empty()) {
     fail(start, "anonymous transition requires non-empty source and target sets");
   }
   return result;
@@ -4384,7 +4309,7 @@ void Parser::lower_compact(
       std::string route_name = compact.from + "_to_" + compact.to;
       const std::size_t ordinal = ++route_names[route_name];
       if (ordinal != 1U) route_name += "_" + std::to_string(ordinal);
-      TransitionAlternative route;
+      auto& route = family.routes.emplace_back();
       route.name = std::move(route_name);
       for (const std::string& state : compact.from_states) {
         route.from.push_back(StateBinding{state, context_for(state),
@@ -4401,14 +4326,6 @@ void Parser::lower_compact(
         route.to.push_back(std::move(target));
       }
       route.condition = compact.condition;
-      if (index == 0) {
-        family.case_name = std::move(route.name);
-        family.from = std::move(route.from);
-        family.to = std::move(route.to);
-        family.condition = std::move(route.condition);
-      } else {
-        family.alternatives.push_back(std::move(route));
-      }
     }
     program.transitions.push_back(std::move(family));
   }
@@ -4569,14 +4486,10 @@ std::shared_ptr<Program::Impl> Parser::program() {
         relation.context = std::move(parsed.declaration_context);
         relation.line = parsed.line;
         relation.column = parsed.column;
-        relation.routes.push_back(StateRelationRoute{
-            std::move(parsed.case_name), std::move(parsed.from),
-            std::move(parsed.condition), std::move(parsed.route_context)});
-        for (TransitionAlternative& alternative : parsed.alternatives) {
+        for (auto& route : parsed.routes) {
           relation.routes.push_back(StateRelationRoute{
-              std::move(alternative.name), std::move(alternative.from),
-              std::move(alternative.condition),
-              std::move(alternative.lexical_context)});
+              std::move(route.name), std::move(route.from),
+              std::move(route.condition), std::move(route.lexical_context)});
         }
         if (result->relations.contains(relation.name) ||
             state_relation_templates_.contains(relation.name)) {

@@ -521,7 +521,7 @@ inline TemporalExprPtr make_trace_relation_match(
   return result;
 }
 
-struct TransitionAlternative {
+struct TransitionRoute {
   std::string name;
   std::vector<StateBinding> from;
   std::vector<TransitionTarget> to;
@@ -543,17 +543,13 @@ struct Transition {
   std::string optimization_scope;
   ExprPtr optimized_score;
   std::vector<Parameter> parameters;
-  std::string case_name;
-  std::vector<StateBinding> from;
-  std::vector<TransitionTarget> to;
-  std::vector<TransitionAlternative> alternatives;
-  ExprPtr condition{make_literal(Value(true))};
-  std::shared_ptr<ActionExpr> action;
-  TemporalExprPtr obligation;
-  std::set<std::string, std::less<>> reads;
-  std::set<std::string, std::less<>> writes;
-  std::string route_context;
-  std::vector<RelationConstraint> relation_constraints;
+  // RouteId is the position in this sequence after wildcard expansion.
+  std::vector<TransitionRoute> routes;
+
+  [[nodiscard]] std::string path(const TransitionRoute& route) const {
+    return route.name.empty() ? name : name + "." + route.name;
+  }
+
   CaptureBindings captures;
   std::size_t line{0};
   std::size_t column{0};

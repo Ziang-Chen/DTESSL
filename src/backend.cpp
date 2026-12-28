@@ -275,8 +275,6 @@ FeatureSet required_features(const Program& program) {
     if (transition.relation_surface) {
       result.insert(LanguageFeature::TransitionRelations);
     }
-    collect_features(transition.condition, result);
-    collect_temporal_features(transition.obligation, result);
     if (!transition.procedure_scope.empty()) {
       result.insert(LanguageFeature::ProcedureLambda);
     }
@@ -284,36 +282,24 @@ FeatureSet required_features(const Program& program) {
       result.insert(LanguageFeature::OptimizedTransition);
       collect_features(transition.optimized_score, result);
     }
-    const auto collect_targets = [&](const std::vector<TransitionTarget>& targets) {
-      for (const TransitionTarget& target : targets) {
-        for (const Assignment& assignment : target.assignments) {
+    if (transition.routes.size() > 1U) result.insert(LanguageFeature::CompositeStateSet);
+    for (const auto& route : transition.routes) {
+      if (route.from.size() > 1U || route.to.size() > 1U) {
+        result.insert(LanguageFeature::CompositeStateSet);
+      }
+      if (route.obligation) result.insert(LanguageFeature::TransitionObligation);
+      collect_features(route.condition, result);
+      collect_temporal_features(route.obligation, result);
+      for (const auto& target : route.to) {
+        for (const auto& assignment : target.assignments) {
           collect_features(assignment.value, result);
         }
       }
-    };
-    collect_targets(transition.to);
-    const auto collect_relation_constraints =
-        [&](const std::vector<RelationConstraint>& constraints) {
-      for (const RelationConstraint& constraint : constraints) {
+      collect_action_features(route.action, result);
+      for (const auto& constraint : route.relation_constraints) {
         collect_features(constraint.condition, result);
       }
-    };
-    collect_relation_constraints(transition.relation_constraints);
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      collect_features(alternative.condition, result);
-      collect_temporal_features(alternative.obligation, result);
-      collect_targets(alternative.to);
-      collect_action_features(alternative.action, result);
-      collect_relation_constraints(alternative.relation_constraints);
     }
-    collect_action_features(transition.action, result);
-  }
-  if (std::any_of(implementation.transitions.begin(), implementation.transitions.end(),
-                  [](const Transition& transition) {
-                    return transition.from.size() > 1U || transition.to.size() > 1U ||
-                           !transition.alternatives.empty();
-                  })) {
-    result.insert(LanguageFeature::CompositeStateSet);
   }
   if (!implementation.traces.empty()) result.insert(LanguageFeature::TypedTrace);
   if (std::any_of(implementation.traces.begin(), implementation.traces.end(),
@@ -328,19 +314,6 @@ FeatureSet required_features(const Program& program) {
       result.insert(LanguageFeature::RelationClaims);
     }
     collect_temporal_features(claim.property, result);
-  }
-  if (std::any_of(implementation.transitions.begin(),
-                  implementation.transitions.end(),
-                  [](const Transition& transition) {
-                    if (transition.obligation) return true;
-                    return std::any_of(
-                        transition.alternatives.begin(),
-                        transition.alternatives.end(),
-                        [](const TransitionAlternative& alternative) {
-                          return static_cast<bool>(alternative.obligation);
-                        });
-                  })) {
-    result.insert(LanguageFeature::TransitionObligation);
   }
   if (!implementation.functions.empty()) result.insert(LanguageFeature::PureFunctions);
   if (!implementation.procedures.empty()) result.insert(LanguageFeature::ProcedureEntry);
@@ -392,41 +365,34 @@ std::vector<SearchPlanSummary> search_plans(const Program& program) {
   for (const Transition& transition : implementation.transitions) {
     if (transition.relation_surface) {
       plans.push_back({"transition-relation-union",
-                       1U + transition.alternatives.size(),
-                       1U + transition.alternatives.size(), true, false});
+                       transition.routes.size(),
+                       transition.routes.size(), true, false});
     }
     if (transition.optimized_score) {
       plans.push_back({"optimized-transition-max",
-                       1U + transition.alternatives.size(),
-                       1U + transition.alternatives.size(), true, true});
+                       transition.routes.size(),
+                       transition.routes.size(), true, true});
     }
     collect_search_plans(transition.optimized_score, plans);
-    collect_search_plans(transition.condition, plans);
-    const auto collect_targets = [&](const std::vector<TransitionTarget>& targets) {
-      for (const TransitionTarget& target : targets) {
-        for (const Assignment& assignment : target.assignments) {
+    // Preserve the published plan order: first-route actions follow all branches.
+    for (const auto& route : transition.routes) {
+      collect_search_plans(route.condition, plans);
+      for (const auto& target : route.to) {
+        for (const auto& assignment : target.assignments) {
           collect_search_plans(assignment.value, plans);
         }
       }
-    };
-    collect_targets(transition.to);
-    const auto collect_relation_constraints =
-        [&](const std::vector<RelationConstraint>& constraints) {
-      if (constraints.empty()) return;
-      plans.push_back({"transition-relation-match", constraints.size(),
-                       constraints.size(), true, false});
-      for (const RelationConstraint& constraint : constraints) {
-        collect_search_plans(constraint.condition, plans);
+      if (&route != &transition.routes.front()) collect_action_search_plans(route.action, plans);
+      const auto& constraints = route.relation_constraints;
+      if (!constraints.empty()) {
+        plans.push_back({"transition-relation-match", constraints.size(),
+                         constraints.size(), true, false});
+        for (const auto& constraint : constraints) {
+          collect_search_plans(constraint.condition, plans);
+        }
       }
-    };
-    collect_relation_constraints(transition.relation_constraints);
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      collect_search_plans(alternative.condition, plans);
-      collect_targets(alternative.to);
-      collect_action_search_plans(alternative.action, plans);
-      collect_relation_constraints(alternative.relation_constraints);
     }
-    collect_action_search_plans(transition.action, plans);
+    collect_action_search_plans(transition.routes.front().action, plans);
   }
   return plans;
 }

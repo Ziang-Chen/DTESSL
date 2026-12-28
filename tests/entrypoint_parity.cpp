@@ -165,6 +165,91 @@ trace Wrong:
   throw Error("P's decision satisfied a hidden expectation for Q");
 }
 
+void check_routes() {
+  const auto program = parse(R"(state A @ sys initial:
+  score: int32[0:1:9] = 0
+state B @ sys:
+  score: int32[0:1:9] = 0
+transition Pick @ Tick(high: bool, bad: bool) @ sys [optimized_score = sys.score]:
+  case low (_ @ sys) -> (A @ sys):
+    set:
+      score = 2 @ sys
+  case equal (A @ sys) -> (A @ sys):
+    set:
+      score = 2 @ sys
+  case win (A @ sys) -> (B @ sys):
+    where:
+      high
+    set:
+      score = 8 @ sys
+  case invalid (A @ sys) -> (A @ sys):
+    where:
+      bad
+    set:
+      score = 12 @ sys
+)");
+  const auto exercise = [&](SolverEncoding encoding) {
+    Engine engine(program, encoding);
+    const auto before = engine.values();
+    const auto reject = [&](bool high, bool bad, std::string_view reason) {
+      try {
+        (void)engine.step(Event{"Tick", {{"high", high}, {"bad", bad}}});
+      } catch (const Error& error) {
+        require(std::string_view(error.what()).find(reason) != std::string_view::npos,
+                "candidate construction or tie reported the wrong error");
+        require(engine.current_round() == 0 && engine.values() == before &&
+                    engine.current_states().at("sys") == "A",
+                "failed selection changed live state");
+        return;
+      }
+      throw Error("invalid candidate set committed");
+    };
+    reject(false, false, "ties multiple transitions");
+    reject(true, true, "finite domain");
+    reject(false, true, "finite domain");
+    auto first = engine.step(Event{"Tick", {{"high", true}, {"bad", false}}});
+    require(first.transition == "Pick.win" && first.optimized_score &&
+                first.optimized_score->as_int() == 8 &&
+                first.input.kind == OccurrenceInputKind::Event && first.input.symbol == "Tick" &&
+                first.causal_predecessors.empty() && engine.current_states().at("sys") == "B",
+            "a later maximum did not replace a tie cleanly");
+    auto second = engine.step_transition({"Pick", {{"high", true}, {"bad", false}}});
+    require(second.transition == "Pick.low" && second.optimized_score &&
+                second.optimized_score->as_int() == 2 &&
+                second.input.kind == OccurrenceInputKind::Transition &&
+                second.input.symbol == "Pick" && second.input.event == "Tick" &&
+                second.causal_predecessors.contains(first.id) && engine.current_states().at("sys") == "A",
+            "wildcard route lost its target, input identity or causal predecessor");
+    return std::pair{first, second};
+  };
+  require(exercise(SolverEncoding::DenseIds) == exercise(SolverEncoding::ReferenceStrings),
+          "dense and reference route decisions differ");
+}
+
+void check_unknown_wildcard() {
+  constexpr auto source = R"(state A @ sys initial:
+  value: int = 0
+transition Move():
+  case ok (A @ sys) -> (A @ sys):
+    where:
+      true
+  case missing (_ @ unknown) -> (A @ sys):
+    where:
+      true
+)";
+  const auto analysis = analyze_source(source, "test://unknown-wildcard", 1);
+  try {
+    (void)parse(source);
+  } catch (const Error& error) {
+    require(error.line() == 7 && std::string_view(error.what()).find("unknown context @unknown") !=
+                std::string_view::npos && !analysis.valid() &&
+                analysis.diagnostics.front().message == error.what(),
+            "missing wildcard context did not produce a shared source diagnostic");
+    return;
+  }
+  throw Error("wildcard expansion silently dropped an invalid route");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -174,6 +259,8 @@ int main(int argc, char** argv) {
     if (suite == "verification") check_verification();
     else if (suite == "capture") check_capture();
     else if (suite == "instances") check_instances();
+    else if (suite == "routes") check_routes();
+    else if (suite == "wildcard") check_unknown_wildcard();
     else return 2;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

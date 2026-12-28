@@ -430,21 +430,18 @@ ParallelStepResult Engine::step_inputs_at(
   }
   const Program::Impl& program = *program_.implementation();
   FunctionScope function_scope(program.functions, &program.relations, &program.types);
+  // Both references point into the immutable, verified program. Preparation
+  // owns only input-specific results. The route already owns its target IDs.
+  struct Candidate {
+    const Transition& family;
+    const TransitionRoute& route;
+  };
   struct Prepared {
-    const Transition* transition;
-    const std::string* case_name;
-    const std::vector<StateBinding>* from;
-    const std::vector<TransitionTarget>* to;
-    const std::set<std::string, std::less<>>* read_set;
-    const std::set<std::string, std::less<>>* write_set;
+    Candidate choice;
+    const std::pair<Event, std::string>& request;
     std::map<std::string, Value, std::less<>> writes;
-    std::map<std::string, std::string, std::less<>> targets;
-    std::vector<std::pair<ContextId, StateId>> dense_targets;
     ActionPlan actions;
-    std::set<std::string, std::less<>> causal_predecessors;
-    std::string optimization_scope;
     std::optional<Value> optimized_score;
-    OccurrenceInput input;
   };
   std::vector<Prepared> prepared;
   prepared.reserve(inputs.size());
@@ -463,19 +460,7 @@ ParallelStepResult Engine::step_inputs_at(
   for (const auto* input : ordered_inputs) {
     const Event& event = input->first;
     const std::string& injected_transition = input->second;
-    struct Enabled {
-      const Transition* transition;
-      const std::string* case_name;
-      const std::vector<StateBinding>* from;
-      const std::vector<TransitionTarget>* to;
-      const ExprPtr* condition;
-      const std::shared_ptr<ActionExpr>* action;
-      const std::set<std::string, std::less<>>* reads;
-      const std::set<std::string, std::less<>>* writes;
-      const std::string* lexical_context;
-      const std::vector<RelationConstraint>* relation_constraints;
-    };
-    std::vector<Enabled> enabled;
+    std::vector<Candidate> enabled;
     std::vector<std::size_t> candidate_indices;
     if (!injected_transition.empty()) {
       candidate_indices.push_back(program.transition_index.at(injected_transition));
@@ -489,33 +474,6 @@ ParallelStepResult Engine::step_inputs_at(
           transition.procedure_scope != procedure_name_) {
         continue;
       }
-      struct Route {
-        const std::vector<StateBinding>* from;
-        const std::string* case_name;
-        const std::vector<TransitionTarget>* to;
-        const ExprPtr* condition;
-        const std::shared_ptr<ActionExpr>* action;
-        const std::set<std::string, std::less<>>* reads;
-        const std::set<std::string, std::less<>>* writes;
-        const std::string* lexical_context;
-        const std::vector<RelationConstraint>* relation_constraints;
-      };
-      const auto route_at = [&](RouteId route_id) {
-        if (route_id == 0U) {
-          return Route{&transition.from, &transition.case_name, &transition.to,
-                       &transition.condition, &transition.action,
-                       &transition.reads, &transition.writes,
-                       &transition.route_context,
-                       &transition.relation_constraints};
-        }
-        const TransitionAlternative& alternative =
-            transition.alternatives.at(route_id - 1U);
-        return Route{&alternative.from, &alternative.name, &alternative.to,
-                     &alternative.condition, &alternative.action,
-                     &alternative.reads, &alternative.writes,
-                     &alternative.lexical_context,
-                     &alternative.relation_constraints};
-      };
       validate_event(transition, event, program.types);
       std::vector<RouteId> candidate_routes;
       if (encoding_ == SolverEncoding::DenseIds) {
@@ -564,19 +522,17 @@ ParallelStepResult Engine::step_inputs_at(
         }
       }
       for (const RouteId route_index : candidate_routes) {
-        const Route route = route_at(route_index);
+        const TransitionRoute& route = transition.routes.at(route_index);
         Environment environment{values_, &event, {}, round_id - 1U, nullptr,
-                                *route.lexical_context};
-        const std::string path = transition.name +
-            (route.case_name->empty() ? "" : "." + *route.case_name);
+                                route.lexical_context};
+        const std::string path = transition.path(route);
         const PropertyDecision decision = evaluate_instant_property(
-            *route.condition, environment,
+            route.condition, environment,
             PropertyUse{path + ".where", PropertyScope::Transition,
                         PropertyTrigger::Candidate, PropertyFailure::Disable});
         if (decision.disposition == PropertyDisposition::Admit) {
           bool constraints_admit = true;
-          for (const RelationConstraint& constraint :
-               *route.relation_constraints) {
+          for (const auto& constraint : route.relation_constraints) {
             Environment constraint_environment{values_, &event, {},
                                                round_id - 1U, nullptr,
                                                constraint.lexical_context};
@@ -595,11 +551,7 @@ ParallelStepResult Engine::step_inputs_at(
             }
           }
           if (!constraints_admit) continue;
-          enabled.push_back(Enabled{&transition, route.case_name, route.from, route.to,
-                                    route.condition, route.action,
-                                    route.reads, route.writes,
-                                    route.lexical_context,
-                                    route.relation_constraints});
+          enabled.push_back({transition, route});
         } else if (decision.disposition != PropertyDisposition::Disable) {
           throw Error("invalid transition guard Property disposition");
         }
@@ -609,44 +561,14 @@ ParallelStepResult Engine::step_inputs_at(
       throw Error("no transition accepts event '" + event.name + "' from active state set " +
                   current_state());
     }
-    const auto prepare = [&](const Enabled& candidate)
-        -> std::optional<Prepared> {
-      const Transition& transition = *candidate.transition;
-      const State& source = find_state(program, candidate.from->front().state);
+    const auto prepare = [&](Candidate candidate) {
+      const auto& [transition, route] = candidate;
       Environment environment{values_, &event, {}, round_id - 1U, nullptr,
-                              *candidate.lexical_context};
-      Prepared decision{&transition, candidate.case_name, candidate.from, candidate.to,
-                        candidate.reads, candidate.writes, {}, {}, {}, {}, {}, {}, {}, {}};
-      decision.input.kind = injected_transition.empty()
-                                ? OccurrenceInputKind::Event
-                                : OccurrenceInputKind::Transition;
-      decision.input.symbol = injected_transition.empty()
-                                  ? event.name
-                                  : injected_transition;
-      decision.input.event = event.name;
-      decision.input.fields = event.fields;
-      decision.input.target_procedure = procedure_name_;
-      decision.input.target_context = initial_context_;
-      for (const StateBinding& binding : *candidate.from) {
-        const auto writers = last_state_writers_.find(binding.context);
-        if (writers != last_state_writers_.end()) {
-          decision.causal_predecessors.insert(writers->second.begin(),
-                                              writers->second.end());
-        }
-      }
-      for (const std::string& field : *candidate.reads) {
-        const auto writers = last_writers_.find(field);
-        if (writers != last_writers_.end()) {
-          decision.causal_predecessors.insert(writers->second.begin(),
-                                              writers->second.end());
-        }
-      }
-      for (const TransitionTarget& target : *candidate.to) {
-        const State& target_state = find_state(program, target.binding.state);
+                              route.lexical_context};
+      Prepared decision{candidate, *input, {}, {}, {}};
+      for (const TransitionTarget& target : route.to) {
+        const State& target_state = find_state(program, target.binding.state_id);
         const bool single_context = active_states_.size() == 1U;
-        decision.targets.emplace(target.binding.context, target.binding.state);
-        decision.dense_targets.emplace_back(target.binding.context_id,
-                                            target.binding.state_id);
         if (active_state_ids_.at(target.binding.context_id) != target.binding.state_id) {
           for (const auto& [field, value] : initial_values(target_state)) {
             decision.writes.insert_or_assign(
@@ -669,9 +591,10 @@ ParallelStepResult Engine::step_inputs_at(
               std::move(value));
         }
       }
-      if (*candidate.action) {
+      if (route.action) {
+        const State& source = find_state(program, route.from.front().state_id);
         std::unordered_set<std::string> labels;
-        build_plan(*candidate.action, environment, source, decision.actions,
+        build_plan(route.action, environment, source, decision.actions,
                    labels, program.dos);
         std::sort(decision.actions.dependencies.begin(), decision.actions.dependencies.end());
         decision.actions.dependencies.erase(
@@ -680,34 +603,30 @@ ParallelStepResult Engine::step_inputs_at(
             decision.actions.dependencies.end());
       }
       if (transition.optimized_score) {
-        std::map<std::string, std::string, std::less<>> candidate_active = active_states_;
-        for (const auto& [context, target] : decision.targets) {
-          candidate_active.insert_or_assign(context, target);
-        }
-        std::map<std::string, Value, std::less<>> candidate_state = values_;
-        for (const auto& [context, target_state] : candidate_active) {
-          const auto previous = active_states_.find(context);
-          if (previous == active_states_.end() || previous->second == target_state) continue;
-          const State& old_state = find_state(program, previous->second);
+        auto score_state = values_;
+        const auto& scope = transition.optimization_scope;
+        const State* score_target = nullptr;
+        for (const auto& target : route.to) {
+          const auto& binding = target.binding;
+          if (binding.context == scope) score_target = &find_state(program, binding.state_id);
+          if (active_state_ids_.at(binding.context_id) == binding.state_id) continue;
+          const auto& old_state = find_state(program, active_state_ids_.at(binding.context_id));
           for (const Field& field : old_state.fields) {
-            candidate_state.erase(active_states_.size() == 1U
-                                      ? field.name
-                                      : state_key(context, field.name));
+            score_state.erase(active_states_.size() == 1U
+                                  ? field.name : state_key(binding.context, field.name));
           }
         }
         for (const auto& [field, value] : decision.writes) {
-          candidate_state.insert_or_assign(field, value);
+          score_state.insert_or_assign(field, value);
         }
-        std::map<std::string, Value, std::less<>> score_state = candidate_state;
-        std::map<std::string, Value, std::less<>> score_before = values_;
+        auto score_before = values_;
         if (active_states_.size() == 1U) {
-          const State& target_state = find_state(
-              program, candidate_active.at(transition.optimization_scope));
+          const State& target_state = score_target
+              ? *score_target : find_state(program, active_states_.at(scope));
           for (const Field& field : target_state.fields) {
-            const auto value = candidate_state.find(field.name);
-            if (value != candidate_state.end()) {
-              score_state.insert_or_assign(
-                  state_key(transition.optimization_scope, field.name), value->second);
+            const auto value = score_state.find(field.name);
+            if (value != score_state.end()) {
+              score_state.insert_or_assign(state_key(scope, field.name), value->second);
             }
           }
           const State& before_scope_state = find_state(
@@ -727,56 +646,49 @@ ParallelStepResult Engine::step_inputs_at(
           throw Error("optimized_score for transition '" + transition.name +
                       "' did not evaluate to an exact number");
         }
-        decision.optimization_scope = transition.optimization_scope;
         decision.optimized_score = std::move(score);
       }
       return decision;
     };
 
-    std::vector<Prepared> candidates;
-    candidates.reserve(enabled.size());
-    for (const Enabled& candidate : enabled) {
-      if (std::optional<Prepared> decision = prepare(candidate)) {
-        candidates.push_back(std::move(*decision));
+    // Construct every enabled route before reporting ambiguity. Even a losing
+    // route can fail construction. Retain only the current maximum and tie.
+    std::optional<Prepared> best{prepare(enabled.front())};
+    const auto& scope = enabled.front().family.optimization_scope;
+    bool ambiguous = false;
+    bool tied = false;
+    for (std::size_t i = 1; i < enabled.size(); ++i) {
+      auto next = prepare(enabled[i]);
+      if (ambiguous || scope.empty() || !best->optimized_score || !next.optimized_score ||
+          next.choice.family.optimization_scope != scope) {
+        ambiguous = true;
+        continue;
+      }
+      const int order = compare_values(*next.optimized_score, *best->optimized_score);
+      if (order > 0) {
+        best.emplace(std::move(next));
+        tied = false;
+      } else if (order == 0) {
+        tied = true;
       }
     }
-    if (candidates.empty()) {
-      throw Error("no transition accepts event '" + event.name +
-                  "' after transition construction");
+    if (ambiguous) {
+      throw Error("event '" + event.name +
+                  "' enables multiple transitions without one common optimized_score scope");
     }
-    std::size_t selected_index = 0;
-    if (candidates.size() > 1U) {
-      const std::string& scope = candidates.front().optimization_scope;
-      if (scope.empty() ||
-          std::any_of(candidates.begin(), candidates.end(), [&](const Prepared& candidate) {
-            return !candidate.optimized_score || candidate.optimization_scope != scope;
-          })) {
-        throw Error("event '" + event.name +
-                    "' enables multiple transitions without one common optimized_score scope");
-      }
-      bool tied = false;
-      for (std::size_t index = 1; index < candidates.size(); ++index) {
-        const int order = compare_values(*candidates[index].optimized_score,
-                                         *candidates[selected_index].optimized_score);
-        if (order > 0) {
-          selected_index = index;
-          tied = false;
-        } else if (order == 0) {
-          tied = true;
-        }
-      }
-      if (tied) {
-        throw Error("optimized_score ties multiple transitions for event '" +
-                    event.name + "' in @" + scope);
-      }
+    if (tied) {
+      throw Error("optimized_score ties multiple transitions for event '" +
+                  event.name + "' in @" + scope);
     }
-    prepared.push_back(std::move(candidates[selected_index]));
+    prepared.push_back(std::move(*best));
   }
 
   std::vector<StateId> next_active_ids = active_state_ids_;
   std::vector<StateId> round_targets(active_state_ids_.size(), invalid_dense_id);
   for (const Prepared& decision : prepared) {
-    for (const auto [context_id, state_id] : decision.dense_targets) {
+    for (const auto& target : decision.choice.route.to) {
+      const auto context_id = target.binding.context_id;
+      const auto state_id = target.binding.state_id;
       StateId& selected = round_targets.at(context_id);
       if (selected != invalid_dense_id && selected != state_id) {
         throw Error("parallel transitions choose different states for @" +
@@ -879,15 +791,22 @@ ParallelStepResult Engine::step_inputs_at(
     StepResult step_result;
     step_result.round = result.round;
     step_result.id = "r" + std::to_string(result.round) + ":" + std::to_string(index);
-    step_result.case_name = *decision.case_name;
-    step_result.transition_family = decision.transition->name;
-    step_result.transition = step_result.transition_family;
-    if (!step_result.case_name.empty()) step_result.transition += "." + step_result.case_name;
-    step_result.input = std::move(decision.input);
-    step_result.optimization_scope = std::move(decision.optimization_scope);
+    const auto& [family, route] = decision.choice;
+    const auto& [event, injected] = decision.request;
+    step_result.case_name = route.name;
+    step_result.transition_family = family.name;
+    step_result.transition = family.path(route);
+    step_result.input.kind = injected.empty() ? OccurrenceInputKind::Event
+                                              : OccurrenceInputKind::Transition;
+    step_result.input.symbol = injected.empty() ? event.name : injected;
+    step_result.input.event = event.name;
+    step_result.input.fields = event.fields;
+    step_result.input.target_procedure = procedure_name_;
+    step_result.input.target_context = initial_context_;
+    step_result.optimization_scope = family.optimization_scope;
     step_result.optimized_score = std::move(decision.optimized_score);
-    step_result.from_state = binding_set_text(*decision.from);
-    step_result.to_state = target_set_text(*decision.to);
+    step_result.from_state = binding_set_text(route.from);
+    step_result.to_state = target_set_text(route.to);
     step_result.before_active_states = active_states_;
     step_result.active_states = next_active;
     step_result.before_state = values_;
@@ -896,9 +815,15 @@ ParallelStepResult Engine::step_inputs_at(
     step_result.embedding_digest = after_digest;
     step_result.delta = round_delta;
     step_result.actions = std::move(decision.actions);
-    step_result.reads = *decision.read_set;
-    step_result.writes = *decision.write_set;
-    step_result.causal_predecessors = std::move(decision.causal_predecessors);
+    step_result.reads = route.reads;
+    step_result.writes = route.writes;
+    const auto include_writers = [&](const auto& writers, const std::string& key) {
+      if (const auto found = writers.find(key); found != writers.end()) {
+        step_result.causal_predecessors.insert(found->second.begin(), found->second.end());
+      }
+    };
+    for (const auto& binding : route.from) include_writers(last_state_writers_, binding.context);
+    for (const auto& field : route.reads) include_writers(last_writers_, field);
     result.transitions.push_back(std::move(step_result));
   }
 
@@ -912,15 +837,13 @@ ParallelStepResult Engine::step_inputs_at(
     }
   }
   for (const Prepared& decision : prepared) {
-    for (const auto& [context, state] : decision.targets) {
-      static_cast<void>(state);
-      last_state_writers_[context].clear();
+    for (const auto& target : decision.choice.route.to) {
+      last_state_writers_[target.binding.context].clear();
     }
   }
   for (std::size_t index = 0; index < prepared.size(); ++index) {
-    for (const auto& [context, state] : prepared[index].targets) {
-      static_cast<void>(state);
-      last_state_writers_[context].insert(result.transitions[index].id);
+    for (const auto& target : prepared[index].choice.route.to) {
+      last_state_writers_[target.binding.context].insert(result.transitions[index].id);
     }
   }
 
@@ -1687,15 +1610,8 @@ std::vector<ClaimEvaluation> evaluate_trace_claims(
     results.push_back(std::move(result));
   };
   for (const Transition& transition : program.transitions) {
-    evaluate_obligation(
-        transition.name +
-            (transition.case_name.empty() ? "" : "." + transition.case_name),
-        transition.obligation);
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      evaluate_obligation(
-          transition.name +
-              (alternative.name.empty() ? "" : "." + alternative.name),
-          alternative.obligation);
+    for (const auto& route : transition.routes) {
+      evaluate_obligation(transition.path(route), route.obligation);
     }
   }
   return results;
