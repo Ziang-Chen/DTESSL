@@ -1,0 +1,63 @@
+// A fence blocks each load until its own store is globally visible.
+state Memory @ mem initial:
+  x: bool = false
+  y: bool = false
+  read0: bool = false
+  read1: bool = false
+  r0: bool = false
+  r1: bool = false
+  issued0: bool = false
+  issued1: bool = false
+
+transition Store0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not issued0
+    set @ mem:
+      issued0 = true
+
+transition Flush0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      issued0 and not x
+    set @ mem:
+      x = true
+
+transition Load0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      x and not read0
+    set @ mem:
+      read0 = true
+      r0 = before.y
+
+transition Store1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not issued1
+    set @ mem:
+      issued1 = true
+
+transition Flush1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      issued1 and not y
+    set @ mem:
+      y = true
+
+transition Load1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      y and not read1
+    set @ mem:
+      read1 = true
+      r1 = before.x
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim NoBothZero @ procedure Run:
+  always(not ((read0 and not r0) and (read1 and not r1)))
+
+Claim BothVisible @ procedure Run:
+  eventually(x and y)

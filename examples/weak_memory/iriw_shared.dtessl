@@ -1,0 +1,64 @@
+// Independent readers sample x/y and y/x. Each write is visible to both readers at once.
+state Memory @ mem initial:
+  x: bool = false
+  y: bool = false
+  first0: bool = false
+  first1: bool = false
+  second0: bool = false
+  second1: bool = false
+  saw0: bool = false
+  saw1: bool = false
+  missed0: bool = false
+  missed1: bool = false
+
+transition WriteX():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not x
+    set @ mem:
+      x = true
+
+transition WriteY():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not y
+    set @ mem:
+      y = true
+
+transition First0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not first0
+    set @ mem:
+      first0 = true
+      saw0 = before.x
+
+transition Second0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      first0 and not second0
+    set @ mem:
+      second0 = true
+      missed0 = not before.y
+
+transition First1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not first1
+    set @ mem:
+      first1 = true
+      saw1 = before.y
+
+transition Second1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      first1 and not second1
+    set @ mem:
+      second1 = true
+      missed1 = not before.x
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim CoherentOrder @ procedure Run:
+  always(not ((saw0 and missed0) and (saw1 and missed1)))

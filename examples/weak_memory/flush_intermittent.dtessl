@@ -1,0 +1,35 @@
+// A queued write competes with polling. Flush is enabled on alternate turns.
+state Memory @ mem initial:
+  queued: bool = false
+  visible: bool = false
+  busy: bool = false
+
+transition Store():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not queued
+    set @ mem:
+      queued = true
+
+transition Poll():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued and not visible
+    set @ mem:
+      busy = not before.busy
+
+transition Flush():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued and not visible and not busy
+    set @ mem:
+      visible = true
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim Drains @ procedure Run:
+  eventually(visible)
+
+Claim NoEarlyFlush @ procedure Run:
+  always(not (visible and not queued))

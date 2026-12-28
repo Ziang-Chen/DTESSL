@@ -1,0 +1,50 @@
+// Writer issues data then flag. The flag drains after data.
+state Memory @ mem initial:
+  sentData: bool = false
+  sentFlag: bool = false
+  data: bool = false
+  flag: bool = false
+  sampled: bool = false
+  stale: bool = false
+
+transition WriteData():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not sentData
+    set @ mem:
+      sentData = true
+
+transition WriteFlag():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      sentData and not sentFlag
+    set @ mem:
+      sentFlag = true
+
+transition DrainData():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      sentData and not data
+    set @ mem:
+      data = true
+
+transition DrainFlag():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      sentFlag and not flag and data
+    set @ mem:
+      flag = true
+
+transition ReadData():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      flag and not sampled
+    set @ mem:
+      sampled = true
+      stale = not before.data
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim Published @ procedure Run:
+  always(not stale)

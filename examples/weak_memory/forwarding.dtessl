@@ -1,0 +1,47 @@
+// The writer reads its own pending store before it becomes visible to a peer.
+state Memory @ mem initial:
+  issued: bool = false
+  visible: bool = false
+  readOwn: bool = false
+  own: bool = false
+  readPeer: bool = false
+  peer: bool = false
+
+transition Store():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not issued
+    set @ mem:
+      issued = true
+
+transition Flush():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      issued and not visible
+    set @ mem:
+      visible = true
+
+transition ReadOwn():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      issued and not readOwn
+    set @ mem:
+      readOwn = true
+      own = before.visible or (before.issued and not before.visible)
+
+transition ReadPeer():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      readOwn and not readPeer
+    set @ mem:
+      readPeer = true
+      peer = before.visible
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim ReadYourWrite @ procedure Run:
+  always(not (readOwn and not own))
+
+Claim SameView @ procedure Run:
+  always(not (readPeer and (own and not peer)))

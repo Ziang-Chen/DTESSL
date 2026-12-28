@@ -1,0 +1,96 @@
+// Independent readers sample x/y and y/x. Propagation is per reader.
+state Memory @ mem initial:
+  x: bool = false
+  y: bool = false
+  first0: bool = false
+  first1: bool = false
+  second0: bool = false
+  second1: bool = false
+  saw0: bool = false
+  saw1: bool = false
+  missed0: bool = false
+  missed1: bool = false
+  x0: bool = false
+  y0: bool = false
+  y1: bool = false
+  x1: bool = false
+
+transition WriteX():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not x
+    set @ mem:
+      x = true
+
+transition WriteY():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not y
+    set @ mem:
+      y = true
+
+transition PropagateX0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      x and not x0
+    set @ mem:
+      x0 = true
+
+transition PropagateY0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      y and not y0
+    set @ mem:
+      y0 = true
+
+transition First0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not first0
+    set @ mem:
+      first0 = true
+      saw0 = before.x0
+
+transition Second0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      first0 and not second0
+    set @ mem:
+      second0 = true
+      missed0 = not before.y0
+
+transition PropagateY1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      y and not y1
+    set @ mem:
+      y1 = true
+
+transition PropagateX1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      x and not x1
+    set @ mem:
+      x1 = true
+
+transition First1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not first1
+    set @ mem:
+      first1 = true
+      saw1 = before.y1
+
+transition Second1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      first1 and not second1
+    set @ mem:
+      second1 = true
+      missed1 = not before.x1
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim CoherentOrder @ procedure Run:
+  always(not ((saw0 and missed0) and (saw1 and missed1)))
