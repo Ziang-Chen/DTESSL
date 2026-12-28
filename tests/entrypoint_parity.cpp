@@ -36,6 +36,135 @@ transition Tick():
   throw Error("parse skipped the second initial invariant");
 }
 
+void check_capture() {
+  const auto program = parse(R"(state A @ left initial:
+  x: int = 0
+state B @ right initial:
+  y: int = 3
+transition Tick():
+  case stay (A @ left) -> (A @ left):
+    set:
+      x = before.left.x + 1 @ left
+procedure P @ system:
+  initial (A @ left, B @ right)
+trace View @ system:
+  replay:
+    inject Tick() @ P -> Tick.stay
+  capture projected:
+    state (A @ left)
+trace All:
+  replay:
+    Tick.stay() @ P
+  capture closed:
+    procedure (P)
+trace Static @ system:
+  replay:
+    inject Tick() @ P
+)");
+  RuntimeContext runtime(program);
+  runtime.start("P");
+  const auto round = runtime.inject({{"P", {"Tick", {}}}});
+  const auto full = run_named_trace(program, "Static");
+  require(full.mode == TraceCaptureMode::Static && full.root_context == "system" &&
+              full.rounds.size() == 1 && full.rounds.front() == round &&
+              full.replayable && full.independent_slice_replayable &&
+              full.trace_artifact == full.reduced_trace_artifact,
+          "plain replay lost its static mode, full round or replay artifacts");
+  require(runtime.snapshot("All") == run_named_trace(program, "All"),
+          "closed snapshots differ between live and named execution");
+  const auto view = runtime.snapshot("View");
+  const auto replay = run_named_trace(program, "View");
+  for (const auto* trace : {&replay, &view}) {
+    const auto& captured = trace->rounds.at(0);
+    const auto& step = captured.transitions.at(0);
+    require(captured.state.size() == 2 && captured.state.contains("left.x") &&
+                captured.state.contains("P.left.x") && trace->final_state == captured.state &&
+                trace->procedure_states.at("P") == step.state && step.state.size() == 1 &&
+                step.before_state.size() == 1 && step.state.at("left.x").as_int() == 1,
+            "projected capture retained an unselected context");
+    require(!trace->replayable && !trace->trace_artifact &&
+                !trace->reduced_trace_artifact && trace->procedure_history.empty() &&
+                trace->procedure_artifacts.empty() && !trace->causal_gaps.empty(),
+            "projected view retained replay authority");
+  }
+  require(view == replay, "projected snapshots differ between live and named execution");
+}
+
+void check_instances() {
+  const auto program = parse(R"(state Counter @ counter initial:
+  value: int = 0
+transition Add(delta: int):
+  case up (Counter @ counter) -> (Counter @ counter):
+    where:
+      delta > 0
+    set:
+      value = before.value + delta @ counter
+  case reset (Counter @ counter) -> (Counter @ counter):
+    where:
+      delta = 0
+    set:
+      value = 0 @ counter
+procedure P @ alpha:
+  initial (Counter @ counter)
+procedure Q @ beta:
+  initial (Counter @ counter)
+trace OnlyP:
+  replay:
+    inject Add(0) @ Q -> Add.reset | inject Add(2) @ P -> Add.up
+    inject Add(3) @ Q
+  capture closed:
+    procedure (P)
+trace Wrong:
+  replay:
+    inject Add(0) @ Q -> Add.up | inject Add(2) @ P -> Add.up
+  capture projected:
+    procedure (P)
+)");
+  RuntimeContext runtime(program);
+  runtime.start("P");
+  runtime.start("Q");
+  require(runtime.snapshot().procedure_history.empty(), "started procedures acquired a fake frame");
+  const auto add = [](std::int64_t delta) {
+    return TransitionInput{"Add", {{"delta", Value(delta)}}};
+  };
+  (void)runtime.inject({{"Q", add(0)}, {"P", add(2)}});
+  const auto before = runtime.snapshot();
+  bool failed = false;
+  try {
+    (void)runtime.inject({{"P", add(7)}, {"Q", add(-1)}});
+  } catch (const Error&) {
+    failed = true;
+  }
+  require(failed && runtime.current_round() == 1 && runtime.snapshot() == before,
+          "failure of Q partially committed P or its history");
+  (void)runtime.inject({{"Q", add(3)}});
+  const auto complete = runtime.snapshot();
+  const auto& idle = captured_procedure_at(complete, "P", 2);
+  require(idle.inputs.empty() && idle.procedure_revision == 1 &&
+              idle.state.at("value").as_int() == 2 &&
+              runtime.artifact("P").injections.size() == 1,
+          "idle process changed revision, state or injections");
+  const auto slice = run_named_trace(program, "OnlyP");
+  require(slice == runtime.snapshot("OnlyP") && slice.rounds.size() == 1 &&
+              slice.procedure_states.size() == 1 && !slice.final_state.contains("Q.value") &&
+              slice.trace_artifact && slice.trace_artifact->rounds.size() == 1 &&
+              slice.trace_artifact->rounds.front().inputs.size() == 2 &&
+              slice.reduced_trace_artifact &&
+              slice.reduced_trace_artifact->rounds.front().inputs.size() == 1 &&
+              replay_trace_artifact(program, *slice.reduced_trace_artifact)
+                      .procedure_states == slice.procedure_states,
+          "full prefix or independently replayed slice drifted");
+  try {
+    (void)run_named_trace(program, "Wrong");
+  } catch (const Error& error) {
+    require(std::string_view(error.what()).find("different transition path for procedure 'Q'") !=
+                std::string_view::npos,
+            "wrong exception for hidden path mismatch");
+    return;
+  }
+  throw Error("P's decision satisfied a hidden expectation for Q");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -43,6 +172,8 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const std::string_view suite(argv[1]);
     if (suite == "verification") check_verification();
+    else if (suite == "capture") check_capture();
+    else if (suite == "instances") check_instances();
     else return 2;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

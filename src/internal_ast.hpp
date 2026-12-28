@@ -571,20 +571,22 @@ struct Transition {
   std::size_t column{0};
 };
 
+// An injection chooses a family. The optional route is checked after dispatch.
+struct ReplayInjection {
+  std::string procedure;
+  TransitionInput input;
+  std::string expected_path;
+};
+
 struct TraceDeclaration {
   std::string name;
   std::string root_context;
-  bool has_replay{false};
-  bool has_capture{false};
-  TraceCaptureMode capture_mode{TraceCaptureMode::Closed};
+  TraceCaptureMode capture_mode{TraceCaptureMode::Static};
   std::vector<StateBinding> capture;
   std::set<std::string, std::less<>> paths;
   std::set<std::string, std::less<>> captured_procedures;
   std::optional<CaptureTemporalRule> temporal_rule;
-  EventTrace events;
-  std::vector<std::vector<std::string>> replay_paths;
-  std::vector<std::vector<std::string>> replay_procedures;
-  std::vector<std::vector<std::string>> replay_transitions;
+  std::vector<std::vector<ReplayInjection>> replay;
   std::size_t line{0};
   std::size_t column{0};
 };
@@ -898,24 +900,13 @@ struct CaptureSelection {
   std::vector<CaptureInterval> intervals;
 };
 
-bool capture_path_matches(const StepResult& selected, std::string_view seed);
-bool capture_state_matches(
-    const StepResult& step,
-    const std::set<std::pair<std::string, std::string>>& seeds);
 bool capture_relation_matches(const TraceSnapshot& trace,
                               const StepResult& step,
                               std::string_view procedure);
-bool capture_temporal_target_matches(const CaptureTemporalRule& rule,
-                                     const StepResult& step);
 CaptureSelection select_capture_occurrences(
     const TraceSnapshot& seeds, const std::vector<ParallelStepResult>& rounds,
     bool include_causal_predecessors, bool stream_closed);
-bool capture_procedure_selected(
-    const std::set<std::string, std::less<>>& procedures,
-    std::string_view procedure);
-bool capture_qualified_field_selected(
-    const std::set<std::string, std::less<>>& procedures,
-    std::string_view field);
+void project_procedure_capture(TraceSnapshot& snapshot, const CaptureSelection& selection);
 
 // Finite-trace temporal evaluation (trace_semantics.cpp)
 struct TemporalFrame {

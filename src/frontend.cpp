@@ -3380,7 +3380,6 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
   newline();
   indent();
   const auto parse_replay = [&]() {
-    result.has_replay = true;
     expect(":");
     newline();
     indent();
@@ -3417,10 +3416,7 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
       return *found;
     };
     while (!at(TokenKind::Dedent)) {
-      EventBatch batch;
-      std::vector<std::string> paths;
-      std::vector<std::string> procedures;
-      std::vector<std::string> injected_transitions;
+      std::vector<ReplayInjection> round;
       for (;;) {
         const bool explicit_inject = match("inject");
         const std::string occurrence_name = identifier();
@@ -3445,12 +3441,11 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
           }
           transition = &*found;
         }
-        Event event;
-        event.name = transition->event;
+        TransitionInput input{occurrence_name, {}};
         expect("(");
         for (std::size_t index = 0; index < transition->parameters.size(); ++index) {
           if (index != 0) expect(",");
-          event.fields.emplace(transition->parameters[index].name,
+          input.fields.emplace(transition->parameters[index].name,
                                initial_value(transition->parameters[index].type));
         }
         expect(")");
@@ -3468,23 +3463,16 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
           expected_path = expected_transition +
                           (expected_case.empty() ? "" : "." + expected_case);
         }
-        batch.events.push_back(std::move(event));
-        paths.push_back(std::move(expected_path));
-        procedures.push_back(procedure_name);
-        injected_transitions.push_back(occurrence_name);
+        round.push_back({procedure_name, std::move(input), std::move(expected_path)});
         if (!match("|")) break;
       }
-      result.events.rounds.push_back(std::move(batch));
-      result.replay_paths.push_back(std::move(paths));
-      result.replay_procedures.push_back(std::move(procedures));
-      result.replay_transitions.push_back(std::move(injected_transitions));
+      result.replay.push_back(std::move(round));
       static_cast<void>(match(","));
       newline();
     }
     dedent();
   };
   const auto parse_capture = [&]() {
-    result.has_capture = true;
     result.capture_mode = TraceCaptureMode::Closed;
     if (match("closed")) result.capture_mode = TraceCaptureMode::Closed;
     else if (match("projected")) result.capture_mode = TraceCaptureMode::Projected;
@@ -3600,7 +3588,7 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
   };
   if (match("replay")) parse_replay();
   if (match("capture")) parse_capture();
-  if (!result.has_replay && !result.has_capture) {
+  if (result.replay.empty() && result.capture_mode == TraceCaptureMode::Static) {
     fail(peek(), "trace requires replay: and/or capture [closed|projected]:");
   }
   if (!at(TokenKind::Dedent)) {
@@ -4427,17 +4415,10 @@ void Parser::lower_compact(
     trace.root_context = "compact";
     trace.line = compact.line;
     trace.column = compact.column;
-    trace.has_capture = true;
     trace.capture_mode = TraceCaptureMode::Closed;
     trace.captured_procedures.insert(procedure_name);
     if (!procedure->injection.empty()) {
-      trace.has_replay = true;
-      EventBatch batch;
-      batch.events.push_back(Event{procedure->injection, {}});
-      trace.events.rounds.push_back(std::move(batch));
-      trace.replay_paths.push_back({""});
-      trace.replay_procedures.push_back({procedure_name});
-      trace.replay_transitions.push_back({procedure->injection});
+      trace.replay.push_back({{procedure_name, {procedure->injection, {}}, {}}});
     }
     program.traces.push_back(std::move(trace));
   }
@@ -4483,14 +4464,12 @@ void aggregate_distributed_captures(Program::Impl& program) {
           [&](const TraceDeclaration& trace) { return trace.name == binding.trace; });
       if (templ != program.traces.end()) generated = *templ;
       generated.name = instance_name;
-      if (!generated.has_capture) {
-        generated.has_capture = true;
+      if (generated.capture_mode == TraceCaptureMode::Static) {
         generated.capture_mode = TraceCaptureMode::Projected;
       }
       program.traces.push_back(std::move(generated));
       instance = std::prev(program.traces.end());
-    } else if (!instance->has_capture) {
-      instance->has_capture = true;
+    } else if (instance->capture_mode == TraceCaptureMode::Static) {
       instance->capture_mode = TraceCaptureMode::Projected;
     }
     for (const auto& [context, state] : aggregate.states) {

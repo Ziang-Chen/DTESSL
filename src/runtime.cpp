@@ -32,6 +32,17 @@ bool transition_input_less(const TransitionInput& left, const TransitionInput& r
   return fields_less(left.fields, right.fields);
 }
 
+using Injections = std::vector<std::pair<std::string, TransitionInput>>;
+
+Injections procedure_inputs(const std::vector<OccurrenceInput>& inputs) {
+  Injections result;
+  result.reserve(inputs.size());
+  for (const auto& input : inputs) {
+    result.emplace_back(input.target_procedure, TransitionInput{input.symbol, input.fields});
+  }
+  return result;
+}
+
 TraceArtifact make_trace_artifact(
     const std::vector<ParallelStepResult>& rounds,
     std::uint64_t last_round,
@@ -155,68 +166,39 @@ SliceVerificationResult verify_independent_capture_slice(
 
   TraceArtifact reduced;
   try {
+    std::optional<Engine> engine;
+    std::optional<RuntimeContext> runtime;
     if (has_free) {
-      Engine engine(program);
-      for (const SelectedRound& entry : selected_rounds) {
-        ParallelStepResult actual =
-            engine.step_occurrences_at(entry.inputs, entry.round);
-        if (actual.transitions.size() != entry.steps.size()) {
-          outcome.detail = "round " + std::to_string(entry.round) +
-                           " decision count changed under reduced replay";
-          return outcome;
-        }
-        for (std::size_t idx = 0; idx < entry.steps.size(); ++idx) {
-          std::string mismatch;
-          if (!matches_original(actual.transitions[idx], *entry.steps[idx],
-                                mismatch)) {
-            outcome.detail = "omitted inputs affect round " +
-                             std::to_string(entry.round) + ": " + mismatch;
-            return outcome;
-          }
-        }
-        reduced.rounds.push_back(
-            TraceArtifactRound{entry.round, entry.inputs, std::move(actual)});
-      }
+      engine.emplace(program);
     } else {
-      RuntimeContext runtime(program);
+      runtime.emplace(program);
       for (const std::string& procedure : selection.procedures) {
         const auto ctx = all_procedure_contexts.find(procedure);
         if (ctx != all_procedure_contexts.end()) {
           reduced.procedure_contexts.emplace(procedure, ctx->second);
         }
-        runtime.start(procedure);
+        runtime->start(procedure);
       }
-      for (const SelectedRound& entry : selected_rounds) {
-        std::vector<std::pair<std::string, TransitionInput>> injections;
-        injections.reserve(entry.inputs.size());
-        for (const OccurrenceInput& occurrence : entry.inputs) {
-          injections.emplace_back(
-              occurrence.target_procedure,
-              TransitionInput{occurrence.symbol, occurrence.fields});
-        }
-        ParallelStepResult actual = runtime.inject_at(injections, entry.round);
-        if (actual.transitions.size() != entry.steps.size()) {
-          outcome.detail = "round " + std::to_string(entry.round) +
-                           " decision count changed under reduced replay";
+    }
+    for (const SelectedRound& entry : selected_rounds) {
+      ParallelStepResult actual = engine
+          ? engine->step_occurrences_at(entry.inputs, entry.round)
+          : runtime->inject_at(procedure_inputs(entry.inputs), entry.round);
+      if (actual.transitions.size() != entry.steps.size()) {
+        outcome.detail = "round " + std::to_string(entry.round) +
+                         " decision count changed under reduced replay";
+        return outcome;
+      }
+      for (std::size_t idx = 0; idx < entry.steps.size(); ++idx) {
+        std::string mismatch;
+        if (!matches_original(actual.transitions[idx], *entry.steps[idx], mismatch)) {
+          outcome.detail = "omitted inputs affect round " +
+                           std::to_string(entry.round) + ": " + mismatch;
           return outcome;
         }
-        for (std::size_t idx = 0; idx < entry.steps.size(); ++idx) {
-          std::string mismatch;
-          if (!matches_original(actual.transitions[idx], *entry.steps[idx],
-                                mismatch)) {
-            outcome.detail = "omitted inputs affect round " +
-                             std::to_string(entry.round) + ": " + mismatch;
-            return outcome;
-          }
-        }
-        std::vector<OccurrenceInput> canonical_inputs;
-        canonical_inputs.reserve(actual.transitions.size());
-        for (const StepResult& step : actual.transitions) {
-          canonical_inputs.push_back(step.input);
-        }
-        reduced.rounds.push_back(TraceArtifactRound{
-            entry.round, std::move(canonical_inputs), std::move(actual)});
       }
+      // matches_original checked identity and order of every input.
+      reduced.rounds.push_back({entry.round, entry.inputs, std::move(actual)});
     }
   } catch (const Error& error) {
     outcome.detail =
@@ -229,6 +211,52 @@ SliceVerificationResult verify_independent_capture_slice(
   outcome.detail =
       "selected causal closure replays independently without omitted inputs";
   return outcome;
+}
+
+TraceSnapshot capture_seeds(const TraceDeclaration& declaration) {
+  TraceSnapshot result;
+  result.name = declaration.name;
+  result.root_context = declaration.root_context;
+  result.mode = declaration.capture_mode;
+  for (const StateBinding& binding : declaration.capture) {
+    result.captured_contexts.insert(binding.context);
+    result.captured_states.emplace(binding.context, binding.state);
+  }
+  result.captured_paths = declaration.paths;
+  result.captured_procedures = declaration.captured_procedures;
+  result.temporal_rule = declaration.temporal_rule;
+  return result;
+}
+
+void verify_slice(const Program& program, TraceSnapshot& snapshot,
+                  const CaptureSelection& selection) {
+  auto check = verify_independent_capture_slice(
+      program, snapshot.rounds, selection, snapshot.procedure_contexts);
+  snapshot.independent_slice_replayable = check.independent;
+  snapshot.reduced_trace_artifact = std::move(check.artifact);
+  snapshot.slice_replay_detail = std::move(check.detail);
+}
+
+CaptureSelection filter_capture(const Program& program, TraceSnapshot& snapshot) {
+  const bool closed_mode = snapshot.mode == TraceCaptureMode::Closed;
+  auto selection = select_capture_occurrences(
+      snapshot, snapshot.rounds, closed_mode, snapshot.closed);
+  snapshot.temporal_intervals = std::move(selection.intervals);
+  snapshot.captured_procedures = selection.procedures;
+  // Replay needs the original prefix, including unselected occurrences.
+  if (closed_mode && !selection.rounds.empty()) {
+    snapshot.trace_artifact = make_trace_artifact(
+        snapshot.rounds, *selection.rounds.rbegin(), snapshot.procedure_contexts);
+    snapshot.replayable = snapshot.closed && !snapshot.trace_artifact->rounds.empty();
+    if (snapshot.closed) verify_slice(program, snapshot, selection);
+  }
+  for (auto& round : snapshot.rounds) {
+    std::erase_if(round.transitions, [&](const StepResult& step) {
+      return !selection.occurrences.contains(step.id);
+    });
+  }
+  std::erase_if(snapshot.rounds, [](const auto& round) { return round.transitions.empty(); });
+  return selection;
 }
 
 }  // namespace
@@ -281,18 +309,8 @@ Engine::Engine(Program program,
     verify_invariants(state, initial_values(state), 0);
   }
   for (const TraceDeclaration& trace : implementation.traces) {
-    if (!trace.has_capture) continue;
-    TraceSnapshot snapshot;
-    snapshot.name = trace.name;
-    snapshot.root_context = trace.root_context;
-    snapshot.mode = trace.capture_mode;
-    for (const StateBinding& binding : trace.capture) {
-      snapshot.captured_contexts.insert(binding.context);
-      snapshot.captured_states.emplace(binding.context, binding.state);
-    }
-    snapshot.captured_paths = trace.paths;
-    snapshot.captured_procedures = trace.captured_procedures;
-    snapshot.temporal_rule = trace.temporal_rule;
+    if (trace.capture_mode == TraceCaptureMode::Static) continue;
+    TraceSnapshot snapshot = capture_seeds(trace);
     if (trace.capture_mode == TraceCaptureMode::Projected) {
       snapshot.causal_gaps.push_back(
           "projected capture omits decisions outside selected @ contexts");
@@ -987,11 +1005,14 @@ struct RuntimeContext::Impl {
 
   Program program;
   std::uint64_t round{0};
-  std::map<std::string, std::unique_ptr<Engine>, std::less<>> engines;
-  std::map<std::string, std::uint64_t, std::less<>> revisions;
-  std::map<std::string, ProcedureArtifact, std::less<>> artifacts;
+  struct Instance {
+    Engine engine;
+    ProcedureArtifact artifact;
+    std::uint64_t revision{0};
+    std::vector<ProcedureTraceFrame> history;
+  };
+  std::map<std::string, Instance, std::less<>> instances;
   std::vector<ParallelStepResult> rounds;
-  std::map<std::string, std::vector<ProcedureTraceFrame>, std::less<>> history;
 };
 
 RuntimeContext::RuntimeContext(Program program)
@@ -1005,24 +1026,25 @@ RuntimeContext& RuntimeContext::operator=(RuntimeContext&&) noexcept = default;
 
 void RuntimeContext::start(std::string_view procedure_name) {
   const std::string name(procedure_name);
-  if (impl_->engines.contains(name)) {
+  if (impl_->instances.contains(name)) {
     throw Error("procedure '" + name + "' is already started");
   }
   const auto declaration = impl_->program.implementation()->procedures.find(name);
   if (declaration == impl_->program.implementation()->procedures.end()) {
     throw Error("unknown procedure '" + name + "'");
   }
-  auto engine = std::make_unique<Engine>(
-      Engine::from_procedure(impl_->program, name));
+  Engine engine = Engine::from_procedure(impl_->program, name);
+  // Capture is performed over aggregate rounds. Retaining each private
+  // Engine's traces would copy its entire history on every admission attempt.
+  engine.captured_traces_.clear();
   ProcedureArtifact artifact;
   artifact.procedure = name;
   artifact.initial_context = declaration->second.initial_context;
   for (const StateBinding& binding : declaration->second.initial_states) {
     artifact.initial_states.emplace(binding.context, binding.state);
   }
-  impl_->engines.emplace(name, std::move(engine));
-  impl_->revisions.emplace(name, 0U);
-  impl_->artifacts.emplace(name, std::move(artifact));
+  impl_->instances.emplace(
+      name, Impl::Instance{std::move(engine), std::move(artifact), 0, {}});
 }
 
 ParallelStepResult RuntimeContext::inject(
@@ -1045,8 +1067,7 @@ ParallelStepResult RuntimeContext::inject_at(
   }
   std::map<std::string, std::vector<TransitionInput>, std::less<>> grouped;
   for (const auto& [procedure, transition] : transitions) {
-    const auto engine = impl_->engines.find(procedure);
-    if (engine == impl_->engines.end()) {
+    if (!impl_->instances.contains(procedure)) {
       throw Error("procedure '" + procedure + "' is not started");
     }
     grouped[procedure].push_back(transition);
@@ -1060,11 +1081,10 @@ ParallelStepResult RuntimeContext::inject_at(
   aggregate.round = round_id;
   std::map<std::string, Engine, std::less<>> candidates;
   for (const auto& [procedure, pending] : grouped) {
-    auto [candidate, inserted] = candidates.emplace(
-        procedure, *impl_->engines.at(procedure));
-    static_cast<void>(inserted);
+    const auto& instance = impl_->instances.at(procedure);
+    auto candidate = candidates.emplace(procedure, instance.engine).first;
     ParallelStepResult local = candidate->second.step_transitions_at(pending, round_id);
-    const std::uint64_t revision = impl_->revisions.at(procedure) + 1U;
+    const std::uint64_t revision = instance.revision + 1U;
     for (StepResult& step : local.transitions) {
       step.procedure = procedure;
       step.procedure_revision = revision;
@@ -1078,34 +1098,33 @@ ParallelStepResult RuntimeContext::inject_at(
     }
   }
   for (auto& [procedure, candidate] : candidates) {
-    *impl_->engines.at(procedure) = std::move(candidate);
-    ++impl_->revisions.at(procedure);
+    auto& instance = impl_->instances.at(procedure);
+    instance.engine = std::move(candidate);
+    ++instance.revision;
   }
   std::sort(aggregate.transitions.begin(), aggregate.transitions.end(),
             [](const StepResult& left, const StepResult& right) {
               return std::tie(left.procedure, left.transition, left.id) <
                      std::tie(right.procedure, right.transition, right.id);
             });
-  const bool single = impl_->engines.size() == 1U;
-  for (const auto& [procedure, engine] : impl_->engines) {
-    for (const auto& [field, value] : engine->values()) {
+  const bool single = impl_->instances.size() == 1U;
+  for (auto& [procedure, instance] : impl_->instances) {
+    const auto& engine = instance.engine;
+    for (const auto& [field, value] : engine.values()) {
       aggregate.state.emplace(procedure + "." + field, value);
       if (single) aggregate.state.emplace(field, value);
     }
-  }
-  for (const auto& [procedure, pending] : grouped) {
-    for (const TransitionInput& transition : pending) {
-      impl_->artifacts.at(procedure).injections.push_back(
-          ProcedureInjection{round_id, transition});
+    if (auto pending = grouped.find(procedure); pending != grouped.end()) {
+      for (auto& transition : pending->second) {
+        instance.artifact.injections.push_back({round_id, std::move(transition)});
+      }
     }
-  }
-  for (const auto& [procedure, engine] : impl_->engines) {
     ProcedureTraceFrame frame;
     frame.round = round_id;
-    frame.procedure_revision = impl_->revisions.at(procedure);
-    frame.context = engine->initial_context();
-    frame.active_states = engine->current_states();
-    frame.state = engine->values();
+    frame.procedure_revision = instance.revision;
+    frame.context = engine.initial_context();
+    frame.active_states = engine.current_states();
+    frame.state = engine.values();
     frame.before_active_states = frame.active_states;
     frame.before_state = frame.state;
     for (const StepResult& step : aggregate.transitions) {
@@ -1118,7 +1137,7 @@ ParallelStepResult RuntimeContext::inject_at(
         frame.inputs.push_back(step.input);
       }
     }
-    impl_->history[procedure].push_back(std::move(frame));
+    instance.history.push_back(std::move(frame));
   }
   impl_->round = round_id;
   impl_->rounds.push_back(aggregate);
@@ -1128,225 +1147,80 @@ ParallelStepResult RuntimeContext::inject_at(
 std::uint64_t RuntimeContext::current_round() const noexcept { return impl_->round; }
 
 ProcedureArtifact RuntimeContext::artifact(std::string_view procedure) const {
-  const auto found = impl_->artifacts.find(procedure);
-  if (found == impl_->artifacts.end()) {
+  const auto found = impl_->instances.find(procedure);
+  if (found == impl_->instances.end()) {
     throw Error("procedure '" + std::string(procedure) + "' is not started");
   }
-  return found->second;
+  return found->second.artifact;
 }
 
 TraceSnapshot RuntimeContext::snapshot(std::string_view name) const {
-  TraceSnapshot result;
-  result.name = std::string(name);
-  result.mode = TraceCaptureMode::Closed;
-  result.closed = true;
-  result.replayable = true;
-  result.rounds = impl_->rounds;
-  result.procedure_history = impl_->history;
-  result.procedure_artifacts = impl_->artifacts;
-  result.captured_procedures.clear();
-  for (const auto& [procedure, engine] : impl_->engines) {
-    result.captured_procedures.insert(procedure);
-    result.procedure_states.emplace(procedure, engine->values());
-    result.procedure_contexts.emplace(procedure, engine->initial_context());
-  }
-    if (!result.rounds.empty()) {
-    result.final_state = result.rounds.back().state;
-    result.trace_artifact = make_trace_artifact(
-        result.rounds, result.rounds.back().round, result.procedure_contexts);
-    result.reduced_trace_artifact = result.trace_artifact;
-    result.independent_slice_replayable =
-        !result.trace_artifact->rounds.empty();
-    if (result.independent_slice_replayable) {
-      result.slice_replay_detail =
-          "complete runtime history replays independently";
-    }
-  }
-  result.replayable = result.trace_artifact.has_value() &&
-      !result.trace_artifact->rounds.empty();
-
-  const auto declaration = std::find_if(
-      impl_->program.implementation()->traces.begin(),
-      impl_->program.implementation()->traces.end(),
+  const auto& traces = impl_->program.implementation()->traces;
+  const auto declaration = std::find_if(traces.begin(), traces.end(),
       [&](const TraceDeclaration& trace) { return trace.name == name; });
-  if (declaration == impl_->program.implementation()->traces.end() ||
-      !declaration->has_capture) {
+  const bool filtered = declaration != traces.end() &&
+                        declaration->capture_mode != TraceCaptureMode::Static;
+  TraceSnapshot result;
+  if (filtered) {
+    result = capture_seeds(*declaration);
+  } else {
+    result.name = std::string(name);
+    result.mode = TraceCaptureMode::Closed;
+  }
+  result.closed = true;
+  result.rounds = impl_->rounds;
+  for (const auto& [procedure, instance] : impl_->instances) {
+    result.procedure_contexts.emplace(procedure, instance.engine.initial_context());
+  }
+  if (!filtered) {
+    for (const auto& [procedure, instance] : impl_->instances) {
+      result.captured_procedures.insert(procedure);
+      result.procedure_states.emplace(procedure, instance.engine.values());
+      result.procedure_artifacts.emplace(procedure, instance.artifact);
+      if (!instance.history.empty()) result.procedure_history.emplace(procedure, instance.history);
+    }
+    if (!result.rounds.empty()) {
+      result.final_state = result.rounds.back().state;
+      result.trace_artifact = make_trace_artifact(
+          result.rounds, result.rounds.back().round, result.procedure_contexts);
+      result.reduced_trace_artifact = result.trace_artifact;
+      result.replayable = !result.trace_artifact->rounds.empty();
+      result.independent_slice_replayable = result.replayable;
+      result.slice_replay_detail = "complete runtime history replays independently";
+    }
     return result;
   }
 
-  result.root_context = declaration->root_context;
-  result.mode = declaration->capture_mode;
-  result.captured_contexts.clear();
-  result.captured_states.clear();
-  result.captured_paths = declaration->paths;
-  result.captured_procedures = declaration->captured_procedures;
-  result.temporal_rule = declaration->temporal_rule;
-  result.trace_artifact.reset();
-  result.reduced_trace_artifact.reset();
-  result.replayable = false;
-  result.independent_slice_replayable = false;
-  result.slice_replay_detail.clear();
-  for (const StateBinding& binding : declaration->capture) {
-    result.captured_contexts.insert(binding.context);
-    result.captured_states.emplace(binding.context, binding.state);
-  }
-  const TraceSnapshot capture_seeds = result;
-  const CaptureSelection selection = select_capture_occurrences(
-      capture_seeds, result.rounds,
-      declaration->capture_mode == TraceCaptureMode::Closed, true);
-  result.temporal_intervals = selection.intervals;
-  result.captured_procedures = selection.procedures;
-  if (declaration->capture_mode == TraceCaptureMode::Closed &&
-      !selection.rounds.empty()) {
-    std::map<std::string, std::string, std::less<>> artifact_contexts;
-    for (const auto& [procedure, engine] : impl_->engines) {
-      artifact_contexts.emplace(procedure, engine->initial_context());
+  const auto selection = filter_capture(impl_->program, result);
+  // Only materialize selected frames. Artifacts need the entire input prefix,
+  // while projected views must not copy replay history into the snapshot.
+  for (const auto& procedure : selection.procedures) {
+    const auto& instance = impl_->instances.at(procedure);
+    const auto last_round = *selection.rounds.rbegin();
+    const auto last = std::lower_bound(
+        instance.history.begin(), instance.history.end(), last_round,
+        [](const auto& frame, auto id) { return frame.round < id; });
+    if (last == instance.history.end() || last->round != last_round) {
+      throw Error("missing procedure frame at last selected RoundId");
     }
-    const SliceVerificationResult slice_check =
-        verify_independent_capture_slice(impl_->program, result.rounds,
-                                         selection, artifact_contexts);
-    result.independent_slice_replayable = slice_check.independent;
-    result.reduced_trace_artifact = slice_check.artifact;
-    result.slice_replay_detail = slice_check.detail;
-    result.trace_artifact = make_trace_artifact(
-        result.rounds, *selection.rounds.rbegin(), std::move(artifact_contexts));
-  }
-
-  for (auto round = result.rounds.begin(); round != result.rounds.end();) {
-    round->transitions.erase(
-        std::remove_if(
-            round->transitions.begin(), round->transitions.end(),
-            [&](const StepResult& step) {
-              return !selection.occurrences.contains(step.id);
-            }),
-        round->transitions.end());
-    if (round->transitions.empty()) {
-      round = result.rounds.erase(round);
-      continue;
+    result.procedure_states.emplace(procedure, last->state);
+    if (result.mode == TraceCaptureMode::Projected) continue;
+    auto& frames = result.procedure_history[procedure];
+    for (const auto& frame : instance.history) {
+      if (frame.round > last_round) break;
+      if (selection.rounds.contains(frame.round)) frames.push_back(frame);
     }
-    if (impl_->engines.size() > 1U) {
-      for (auto field = round->state.begin(); field != round->state.end();) {
-        if (!capture_qualified_field_selected(selection.procedures,
-                                              field->first)) {
-          field = round->state.erase(field);
-        } else {
-          ++field;
-        }
-      }
-    }
-    for (StepResult& step : round->transitions) {
-      const auto local_selected = [&](std::string_view field) {
-        return declaration->capture_mode == TraceCaptureMode::Closed ||
-            result.captured_contexts.empty() ||
-            std::any_of(result.captured_contexts.begin(),
-                        result.captured_contexts.end(),
-                        [&](const std::string& context) {
-                          return field.starts_with(context + ".") ||
-                                 field.find('.') == std::string_view::npos;
-                        });
-      };
-      for (auto field = step.before_state.begin();
-           field != step.before_state.end();) {
-        if (!local_selected(field->first)) field = step.before_state.erase(field);
-        else ++field;
-      }
-      for (auto field = step.state.begin(); field != step.state.end();) {
-        if (!local_selected(field->first)) field = step.state.erase(field);
-        else ++field;
-      }
-    }
-    ++round;
-  }
-  if (result.rounds.empty()) {
-    result.final_state.clear();
-  } else {
-    result.final_state = result.rounds.back().state;
-  }
-  if (!selection.rounds.empty()) {
-    const std::uint64_t last_round = *selection.rounds.rbegin();
-    for (const std::string& procedure : selection.procedures) {
-      const auto history = result.procedure_history.find(procedure);
-      if (history == result.procedure_history.end()) continue;
-      const auto frame = std::find_if(
-          history->second.begin(), history->second.end(),
-          [&](const ProcedureTraceFrame& item) {
-            return item.round == last_round;
-          });
-      if (frame != history->second.end()) {
-        result.procedure_states.insert_or_assign(procedure, frame->state);
-      }
+    const auto& source = instance.artifact;
+    auto& artifact = result.procedure_artifacts[procedure];
+    artifact.procedure = source.procedure;
+    artifact.initial_context = source.initial_context;
+    artifact.initial_states = source.initial_states;
+    for (const auto& injection : source.injections) {
+      if (injection.round > last_round) break;
+      artifact.injections.push_back(injection);
     }
   }
-  if (impl_->engines.size() > 1U) {
-    for (auto field = result.final_state.begin(); field != result.final_state.end();) {
-      if (!capture_qualified_field_selected(selection.procedures,
-                                            field->first)) {
-        field = result.final_state.erase(field);
-      } else {
-        ++field;
-      }
-    }
-  }
-  for (auto state = result.procedure_states.begin();
-       state != result.procedure_states.end();) {
-    if (!capture_procedure_selected(selection.procedures, state->first)) {
-      state = result.procedure_states.erase(state);
-    } else {
-      ++state;
-    }
-  }
-  for (auto context = result.procedure_contexts.begin();
-       context != result.procedure_contexts.end();) {
-    if (!capture_procedure_selected(selection.procedures, context->first)) {
-      context = result.procedure_contexts.erase(context);
-    } else {
-      ++context;
-    }
-  }
-  for (auto history = result.procedure_history.begin();
-       history != result.procedure_history.end();) {
-    if (!capture_procedure_selected(selection.procedures, history->first)) {
-      history = result.procedure_history.erase(history);
-    } else {
-      history->second.erase(
-          std::remove_if(history->second.begin(), history->second.end(),
-                         [&](const ProcedureTraceFrame& frame) {
-                           return !selection.rounds.contains(frame.round);
-                         }),
-          history->second.end());
-      ++history;
-    }
-  }
-  for (auto artifact = result.procedure_artifacts.begin();
-       artifact != result.procedure_artifacts.end();) {
-    if (!capture_procedure_selected(selection.procedures, artifact->first)) {
-      artifact = result.procedure_artifacts.erase(artifact);
-    } else {
-      const std::uint64_t last_round = selection.rounds.empty()
-          ? 0U
-          : *selection.rounds.rbegin();
-      artifact->second.injections.erase(
-          std::remove_if(
-              artifact->second.injections.begin(),
-              artifact->second.injections.end(),
-              [&](const ProcedureInjection& injection) {
-                return injection.round > last_round;
-              }),
-          artifact->second.injections.end());
-      ++artifact;
-    }
-  }
-  if (declaration->capture_mode == TraceCaptureMode::Projected) {
-    result.replayable = false;
-    result.trace_artifact.reset();
-    result.procedure_history.clear();
-    result.procedure_artifacts.clear();
-    result.causal_gaps.push_back(
-        "projected capture omits decisions outside the capture relation");
-  } else {
-    result.replayable = result.trace_artifact.has_value() &&
-                        !result.trace_artifact->rounds.empty();
-  }
+  project_procedure_capture(result, selection);
   return result;
 }
 
@@ -1540,13 +1414,7 @@ TraceSnapshot replay_trace_artifact(
     RuntimeContext runtime(program);
     for (const std::string& procedure : procedures) runtime.start(procedure);
     for (const TraceArtifactRound& round : artifact.rounds) {
-      std::vector<std::pair<std::string, TransitionInput>> inputs;
-      for (const OccurrenceInput& occurrence : round.inputs) {
-        inputs.emplace_back(
-            occurrence.target_procedure,
-            TransitionInput{occurrence.symbol, occurrence.fields});
-      }
-      const ParallelStepResult actual = runtime.inject_at(inputs, round.round);
+      const auto actual = runtime.inject_at(procedure_inputs(round.inputs), round.round);
       verify_round(actual, round);
     }
     TraceSnapshot result = runtime.snapshot("trace-artifact-replay");
@@ -1582,6 +1450,18 @@ std::vector<std::string> declared_procedures(const Program& program) {
   return result;
 }
 
+namespace {
+
+std::set<std::string, std::less<>> replay_procedure_names(const TraceDeclaration& trace) {
+  std::set<std::string, std::less<>> names;
+  for (const auto& round : trace.replay) {
+    for (const auto& injection : round) names.insert(injection.procedure);
+  }
+  return names;
+}
+
+}  // namespace
+
 TraceSnapshot run_named_trace(const Program& program, std::string_view name) {
   if (program.empty()) throw Error("cannot run a trace from an empty program");
   const auto& traces = program.implementation()->traces;
@@ -1590,411 +1470,51 @@ TraceSnapshot run_named_trace(const Program& program, std::string_view name) {
                                     return trace.name == name;
                                   });
   if (found == traces.end()) throw Error("unknown trace '" + std::string(name) + "'");
-  if (!found->has_replay) {
+  if (found->replay.empty()) {
     throw Error("trace '" + std::string(name) +
                 "' has no replay section; inspect its native Engine capture instead");
   }
-  struct NamedReplayExecution {
-    TraceResult logical;
-    TraceSnapshot snapshot;
-  };
-  const auto execute = [&]() {
-    if (found->events.rounds.size() > event_trace_round_limit) {
-      throw Error("DTESSL replay exceeds round limit");
-    }
-    NamedReplayExecution execution;
-    std::set<std::string, std::less<>> referenced_procedures;
-    for (const auto& procedures : found->replay_procedures) {
-      referenced_procedures.insert(procedures.begin(), procedures.end());
-    }
-    referenced_procedures.insert(found->captured_procedures.begin(),
-                                 found->captured_procedures.end());
-    std::map<std::string, std::unique_ptr<Engine>, std::less<>> engines;
-    std::map<std::string, std::uint64_t, std::less<>> revisions;
-    for (const std::string& procedure : referenced_procedures) {
-      engines.emplace(
-          procedure,
-          std::make_unique<Engine>(Engine::from_procedure(program, procedure)));
-      revisions.emplace(procedure, 0U);
-    }
-    const bool single_procedure = engines.size() == 1U;
-    const auto state_snapshot = [&]() {
-      std::map<std::string, Value, std::less<>> state;
-      for (const auto& [procedure, engine] : engines) {
-        for (const auto& [field, value] : engine->values()) {
-          state.emplace(procedure + "." + field, value);
-          if (single_procedure) state.emplace(field, value);
-        }
-      }
-      return state;
-    };
-    for (std::size_t round_index = 0; round_index < found->events.rounds.size();
-         ++round_index) {
-      const EventBatch& batch = found->events.rounds[round_index];
-      if (batch.events.empty()) throw Error("DTESSL replay contains an empty event batch");
-      if (batch.events.size() > event_batch_size_limit) {
-        throw Error("DTESSL replay batch exceeds event limit");
-      }
-      const auto& procedures = found->replay_procedures.at(round_index);
-      if (procedures.size() != batch.events.size()) {
-        throw Error("replay round has inconsistent procedure bindings");
-      }
-      std::map<std::string, std::vector<std::size_t>, std::less<>> by_procedure;
-      for (std::size_t index = 0; index < procedures.size(); ++index) {
-        by_procedure[procedures[index]].push_back(index);
-      }
-      ParallelStepResult aggregate;
-      aggregate.round = static_cast<std::uint64_t>(round_index + 1U);
-      for (const auto& [procedure, indices] : by_procedure) {
-        std::vector<TransitionInput> pending;
-        std::vector<std::string> expected_paths;
-        pending.reserve(indices.size());
-        expected_paths.reserve(indices.size());
-        for (const std::size_t index : indices) {
-          pending.push_back(TransitionInput{
-              found->replay_transitions.at(round_index).at(index),
-              batch.events[index].fields});
-          const std::string& expected = found->replay_paths.at(round_index).at(index);
-          if (!expected.empty()) expected_paths.push_back(expected);
-        }
-        ParallelStepResult local = engines.at(procedure)->step_transitions_at(
-            pending, aggregate.round);
-        const std::uint64_t revision = ++revisions.at(procedure);
-        std::vector<std::string> actual_paths;
-        actual_paths.reserve(local.transitions.size());
-        for (StepResult& step : local.transitions) {
-          actual_paths.push_back(step.transition);
-          step.procedure = procedure;
-          step.procedure_revision = revision;
-          step.round = aggregate.round;
-          step.id = procedure + "/" + step.id;
-          std::set<std::string, std::less<>> qualified_predecessors;
-          for (const std::string& predecessor : step.causal_predecessors) {
-            qualified_predecessors.insert(procedure + "/" + predecessor);
-          }
-          step.causal_predecessors = std::move(qualified_predecessors);
-          aggregate.transitions.push_back(std::move(step));
-        }
-        std::sort(actual_paths.begin(), actual_paths.end());
-        std::sort(expected_paths.begin(), expected_paths.end());
-        const bool expectations_met = std::all_of(
-            expected_paths.begin(), expected_paths.end(), [&](const std::string& expected) {
-              return std::binary_search(actual_paths.begin(), actual_paths.end(), expected);
-            });
-        if (!expectations_met) {
-          throw Error("replay round " + std::to_string(round_index + 1U) +
-                      " selected a different transition path for procedure '" +
-                      procedure + "'");
-        }
-      }
-      std::sort(aggregate.transitions.begin(), aggregate.transitions.end(),
-                [](const StepResult& left, const StepResult& right) {
-                  return std::tie(left.procedure, left.transition, left.id) <
-                         std::tie(right.procedure, right.transition, right.id);
-                });
-      aggregate.state = state_snapshot();
-      for (const std::string& procedure : referenced_procedures) {
-        ProcedureTraceFrame frame;
-        frame.round = aggregate.round;
-        frame.procedure_revision = revisions.at(procedure);
-        frame.context = engines.at(procedure)->initial_context();
-        frame.active_states = engines.at(procedure)->current_states();
-        frame.state = engines.at(procedure)->values();
-        frame.before_active_states = frame.active_states;
-        frame.before_state = frame.state;
-        for (const StepResult& step : aggregate.transitions) {
-          if (step.procedure == procedure) {
-            if (frame.inputs.empty()) {
-              frame.before_active_states = step.before_active_states;
-              frame.before_state = step.before_state;
-            }
-            frame.transitions.push_back(step.transition);
-            frame.inputs.push_back(step.input);
-          }
-        }
-        execution.snapshot.procedure_history[procedure].push_back(std::move(frame));
-      }
-      execution.logical.rounds.push_back(std::move(aggregate));
-    }
-    bool first_state = true;
-    for (const auto& [procedure, engine] : engines) {
-      if (!first_state) execution.logical.final_state_name += ", ";
-      first_state = false;
-      execution.logical.final_state_name += procedure + "=" + engine->current_state();
-    }
-    execution.logical.final_state = state_snapshot();
-    execution.snapshot.name = found->name;
-    execution.snapshot.root_context = found->root_context;
-    execution.snapshot.mode = found->has_capture ? found->capture_mode
-                                                 : TraceCaptureMode::Static;
-    execution.snapshot.closed = true;
-    execution.snapshot.rounds = execution.logical.rounds;
-    execution.snapshot.final_state = execution.logical.final_state;
-    for (const auto& [procedure, engine] : engines) {
-      execution.snapshot.procedure_states.emplace(procedure, engine->values());
-      execution.snapshot.procedure_contexts.emplace(procedure, engine->initial_context());
-    }
-    for (const StateBinding& binding : found->capture) {
-      execution.snapshot.captured_contexts.insert(binding.context);
-      execution.snapshot.captured_states.emplace(binding.context,
-                                                  binding.state);
-    }
-    execution.snapshot.captured_paths = found->paths;
-    execution.snapshot.captured_procedures = found->captured_procedures;
-    execution.snapshot.temporal_rule = found->temporal_rule;
-    const TraceSnapshot capture_seeds = execution.snapshot;
-    const CaptureSelection selection = select_capture_occurrences(
-        capture_seeds, execution.logical.rounds,
-        !found->has_capture || found->capture_mode == TraceCaptureMode::Closed,
-        true);
-    execution.snapshot.temporal_intervals = selection.intervals;
-    execution.snapshot.captured_procedures = selection.procedures;
-    if ((!found->has_capture ||
-         found->capture_mode == TraceCaptureMode::Closed) &&
-        !selection.rounds.empty()) {
-      const SliceVerificationResult slice_check =
-          verify_independent_capture_slice(
-              program, execution.logical.rounds, selection,
-              execution.snapshot.procedure_contexts);
-      execution.snapshot.independent_slice_replayable = slice_check.independent;
-      execution.snapshot.reduced_trace_artifact = slice_check.artifact;
-      execution.snapshot.slice_replay_detail = slice_check.detail;
-      execution.snapshot.trace_artifact = make_trace_artifact(
-          execution.logical.rounds, *selection.rounds.rbegin(),
-          execution.snapshot.procedure_contexts);
-    }
-    if (!found->has_capture || found->capture_mode == TraceCaptureMode::Closed) {
-      const std::uint64_t last_round = selection.rounds.empty()
-          ? 0U
-          : *selection.rounds.rbegin();
-      for (const std::string& procedure : selection.procedures) {
-        const auto declaration = program.implementation()->procedures.find(procedure);
-        if (declaration == program.implementation()->procedures.end()) continue;
-        ProcedureArtifact artifact;
-        artifact.procedure = procedure;
-        artifact.initial_context = declaration->second.initial_context;
-        for (const StateBinding& binding : declaration->second.initial_states) {
-          artifact.initial_states.emplace(binding.context, binding.state);
-        }
-        for (std::size_t round_index = 0; round_index < found->events.rounds.size();
-            ++round_index) {
-          if (round_index + 1U > last_round) break;
-          const auto& procedures = found->replay_procedures.at(round_index);
-          for (std::size_t index = 0; index < procedures.size(); ++index) {
-            if (procedures[index] == procedure) {
-              artifact.injections.push_back(ProcedureInjection{
-                  static_cast<std::uint64_t>(round_index + 1U),
-                  TransitionInput{
-                      found->replay_transitions.at(round_index).at(index),
-                      found->events.rounds[round_index].events[index].fields}});
-            }
-          }
-        }
-        std::stable_sort(
-            artifact.injections.begin(), artifact.injections.end(),
-            [](const ProcedureInjection& left, const ProcedureInjection& right) {
-              if (left.round != right.round) return left.round < right.round;
-              return transition_input_less(left.transition, right.transition);
-            });
-        execution.snapshot.procedure_artifacts.emplace(procedure, std::move(artifact));
-      }
-      execution.snapshot.replayable =
-          execution.snapshot.trace_artifact.has_value() &&
-          !execution.snapshot.trace_artifact->rounds.empty();
-      for (auto history = execution.snapshot.procedure_history.begin();
-           history != execution.snapshot.procedure_history.end();) {
-        if (!selection.procedures.contains(history->first)) {
-          history = execution.snapshot.procedure_history.erase(history);
-        } else {
-          history->second.erase(
-              std::remove_if(history->second.begin(), history->second.end(),
-                             [&](const ProcedureTraceFrame& frame) {
-                               return !selection.rounds.contains(frame.round);
-                             }),
-              history->second.end());
-          ++history;
-        }
-      }
-    }
-    if (found->has_capture) {
-      const auto local_field = [&](std::string_view field) {
-        for (const std::string& procedure : referenced_procedures) {
-          const std::string prefix = procedure + ".";
-          if (field.starts_with(prefix)) return std::string(field.substr(prefix.size()));
-        }
-        return std::string(field);
-      };
-      const auto field_procedure_selected = [&](std::string_view field) {
-        if (single_procedure &&
-            execution.snapshot.captured_procedures.contains(
-                *referenced_procedures.begin()) &&
-            std::none_of(referenced_procedures.begin(), referenced_procedures.end(),
-                         [&](const std::string& procedure) {
-                           return field.starts_with(procedure + ".");
-                         })) {
-          return true;
-        }
-        return std::any_of(
-            execution.snapshot.captured_procedures.begin(),
-            execution.snapshot.captured_procedures.end(),
-            [&](const std::string& procedure) {
-              return field.starts_with(procedure + ".");
-            });
-      };
-      const auto belongs = [&](std::string_view field) {
-        if (!field_procedure_selected(field)) return false;
-        if (execution.snapshot.captured_contexts.empty()) return true;
-        const std::string local = local_field(field);
-        return std::any_of(
-            execution.snapshot.captured_contexts.begin(),
-            execution.snapshot.captured_contexts.end(),
-            [&](const std::string& context) {
-              return context.empty() || local.starts_with(context + ".") ||
-                     (local.find('.') == std::string::npos &&
-                      referenced_procedures.size() == 1U);
-            });
-      };
-      const auto procedure_selected = [&](const StepResult& step) {
-        return execution.snapshot.captured_procedures.contains(step.procedure);
-      };
-      if (found->capture_mode == TraceCaptureMode::Projected) {
-        execution.snapshot.replayable = false;
-        execution.snapshot.independent_slice_replayable = false;
-        execution.snapshot.slice_replay_detail.clear();
-        execution.snapshot.trace_artifact.reset();
-        execution.snapshot.reduced_trace_artifact.reset();
-        execution.snapshot.procedure_artifacts.clear();
-        execution.snapshot.causal_gaps.push_back(
-            "projected capture omits decisions outside selected procedures, paths, or contexts");
-      }
-      for (auto round = execution.snapshot.rounds.begin();
-           round != execution.snapshot.rounds.end();) {
-        round->transitions.erase(
-            std::remove_if(
-                round->transitions.begin(), round->transitions.end(),
-                [&](const StepResult& step) {
-                  return !selection.occurrences.contains(step.id);
-                }),
-            round->transitions.end());
-        if (round->transitions.empty()) {
-          round = execution.snapshot.rounds.erase(round);
-          continue;
-        }
-        for (auto item = round->state.begin(); item != round->state.end();) {
-          const bool selected = found->capture_mode == TraceCaptureMode::Closed
-                                    ? field_procedure_selected(item->first)
-                                    : belongs(item->first);
-          if (!selected) item = round->state.erase(item);
-          else ++item;
-        }
-        for (StepResult& step : round->transitions) {
-          for (auto item = step.before_state.begin();
-               item != step.before_state.end();) {
-            const bool local_belongs = found->capture_mode == TraceCaptureMode::Closed ||
-                execution.snapshot.captured_contexts.empty() ||
-                std::any_of(
-                    execution.snapshot.captured_contexts.begin(),
-                    execution.snapshot.captured_contexts.end(),
-                    [&](const std::string& context) {
-                      return item->first.starts_with(context + ".") ||
-                             item->first.find('.') == std::string::npos;
-                    });
-            if (!procedure_selected(step) || !local_belongs) {
-              item = step.before_state.erase(item);
-            } else {
-              ++item;
-            }
-          }
-          for (auto item = step.state.begin(); item != step.state.end();) {
-            const bool local_belongs = found->capture_mode == TraceCaptureMode::Closed ||
-                execution.snapshot.captured_contexts.empty() ||
-                std::any_of(
-                    execution.snapshot.captured_contexts.begin(),
-                    execution.snapshot.captured_contexts.end(),
-                    [&](const std::string& context) {
-                      return item->first.starts_with(context + ".") ||
-                             item->first.find('.') == std::string::npos;
-                    });
-            if (!procedure_selected(step) || !local_belongs) {
-              item = step.state.erase(item);
-            }
-            else ++item;
-          }
-        }
-        ++round;
-      }
-      if (execution.snapshot.rounds.empty()) {
-        execution.snapshot.final_state.clear();
-      } else {
-        execution.snapshot.final_state =
-            execution.snapshot.rounds.back().state;
-      }
-      if (!selection.rounds.empty()) {
-        const std::uint64_t last_round = *selection.rounds.rbegin();
-        for (const std::string& procedure : selection.procedures) {
-          const auto history = execution.snapshot.procedure_history.find(procedure);
-          if (history == execution.snapshot.procedure_history.end()) continue;
-          const auto frame = std::find_if(
-              history->second.begin(), history->second.end(),
-              [&](const ProcedureTraceFrame& item) {
-                return item.round == last_round;
-              });
-          if (frame != history->second.end()) {
-            execution.snapshot.procedure_states.insert_or_assign(
-                procedure, frame->state);
-          }
-        }
-      }
-      for (auto item = execution.snapshot.final_state.begin();
-           item != execution.snapshot.final_state.end();) {
-        const bool selected = found->capture_mode == TraceCaptureMode::Closed
-                                  ? field_procedure_selected(item->first)
-                                  : belongs(item->first);
-        if (!selected) item = execution.snapshot.final_state.erase(item);
-        else ++item;
-      }
-      for (auto procedure = execution.snapshot.procedure_states.begin();
-           procedure != execution.snapshot.procedure_states.end();) {
-        if (!execution.snapshot.captured_procedures.contains(procedure->first)) {
-          procedure = execution.snapshot.procedure_states.erase(procedure);
-          continue;
-        }
-        auto& state = procedure->second;
-        for (auto item = state.begin(); item != state.end();) {
-          const bool local_belongs = found->capture_mode == TraceCaptureMode::Closed ||
-              execution.snapshot.captured_contexts.empty() ||
-              std::any_of(
-                  execution.snapshot.captured_contexts.begin(),
-                  execution.snapshot.captured_contexts.end(),
-                  [&](const std::string& context) {
-                    return item->first.starts_with(context + ".") ||
-                           item->first.find('.') == std::string::npos;
-                  });
-          if (!local_belongs) item = state.erase(item);
-          else ++item;
-        }
-        ++procedure;
-      }
-      for (auto context = execution.snapshot.procedure_contexts.begin();
-           context != execution.snapshot.procedure_contexts.end();) {
-        if (!execution.snapshot.captured_procedures.contains(context->first)) {
-          context = execution.snapshot.procedure_contexts.erase(context);
-        } else {
-          ++context;
-        }
-      }
-      if (found->capture_mode == TraceCaptureMode::Projected) {
-        execution.snapshot.procedure_history.clear();
-      }
-    }
-    return execution;
-  };
-  const NamedReplayExecution execution = execute();
-  const NamedReplayExecution replayed = execute();
-  if (execution.logical != replayed.logical || execution.snapshot != replayed.snapshot) {
-    throw Error("named replay diverged");
+  if (found->replay.size() > event_trace_round_limit) {
+    throw Error("DTESSL replay exceeds round limit");
   }
-  return execution.snapshot;
+  auto procedures = replay_procedure_names(*found);
+  procedures.insert(found->captured_procedures.begin(), found->captured_procedures.end());
+  RuntimeContext execution(program);
+  RuntimeContext replay(program);
+  for (const auto& procedure : procedures) {
+    execution.start(procedure);
+    replay.start(procedure);
+  }
+  for (const auto& round : found->replay) {
+    if (round.empty()) throw Error("DTESSL replay contains an empty event batch");
+    if (round.size() > event_batch_size_limit) throw Error("DTESSL replay batch exceeds event limit");
+    Injections inputs;
+    inputs.reserve(round.size());
+    for (const ReplayInjection& request : round) {
+      inputs.emplace_back(request.procedure, request.input);
+    }
+    // Compare even rounds that will be hidden by the capture projection.
+    const auto actual = execution.inject(inputs);
+    if (actual != replay.inject(inputs)) throw Error("named replay diverged");
+    std::set<std::pair<std::string, std::string>> selected;
+    for (const auto& step : actual.transitions) selected.emplace(step.procedure, step.transition);
+    for (const auto& request : round) {
+      if (!request.expected_path.empty() &&
+          !selected.contains({request.procedure, request.expected_path})) {
+        throw Error("replay round " + std::to_string(actual.round) +
+                    " selected a different transition path for procedure '" +
+                    request.procedure + "'");
+      }
+    }
+  }
+  auto result = execution.snapshot(name);
+  if (result != replay.snapshot(name)) throw Error("named replay diverged");
+  if (found->capture_mode == TraceCaptureMode::Static) {
+    result.root_context = found->root_context;
+    result.mode = TraceCaptureMode::Static;
+    verify_slice(program, result, select_capture_occurrences(result, result.rounds, true, true));
+  }
+  return result;
 }
 
 namespace {
@@ -2032,25 +1552,21 @@ ClaimStatus claim_status(const PropertyDecision& decision) {
 }
 
 std::vector<ClaimEvaluation> evaluate_trace_claims(
-    const Program::Impl& program, const TraceSnapshot& trace) {
+    const Program& source, const TraceSnapshot& trace) {
+  const auto& program = *source.implementation();
   FunctionScope function_scope(program.functions, &program.relations, &program.types);
   std::map<std::string, Value, std::less<>> initial_state;
   const auto declaration = std::find_if(
       program.traces.begin(), program.traces.end(),
       [&](const TraceDeclaration& item) { return item.name == trace.name; });
   std::set<std::string, std::less<>> procedures;
-  if (declaration != program.traces.end()) {
-    for (const auto& round : declaration->replay_procedures) {
-      procedures.insert(round.begin(), round.end());
-    }
-  }
+  if (declaration != program.traces.end()) procedures = replay_procedure_names(*declaration);
   if (procedures.empty()) {
-    initial_state = Engine(Program(std::make_shared<Program::Impl>(program))).values();
+    initial_state = Engine(source).values();
   } else {
     const bool single = procedures.size() == 1U;
     for (const std::string& procedure : procedures) {
-      const Engine initial = Engine::from_procedure(
-          Program(std::make_shared<Program::Impl>(program)), procedure);
+      const Engine initial = Engine::from_procedure(source, procedure);
       for (const auto& [name, value] : initial.values()) {
         initial_state.emplace(procedure + "." + name, value);
         if (single) initial_state.emplace(name, value);
@@ -2193,51 +1709,21 @@ TraceSnapshot Engine::captured_trace(std::string_view name, bool close) const {
     throw Error("unknown dynamic trace '" + std::string(name) + "'");
   }
   TraceSnapshot result = found->second;
-  const CaptureSelection selection = select_capture_occurrences(
-      result, result.rounds, result.mode == TraceCaptureMode::Closed, close);
-  result.temporal_intervals = selection.intervals;
-  result.captured_procedures = selection.procedures;
-  if (result.mode == TraceCaptureMode::Closed && !selection.rounds.empty()) {
-    result.trace_artifact = make_trace_artifact(
-        result.rounds, *selection.rounds.rbegin());
-    result.replayable = close && !result.trace_artifact->rounds.empty();
-    if (close) {
-      const SliceVerificationResult slice_check =
-          verify_independent_capture_slice(program_, result.rounds, selection,
-                                           {});
-      result.independent_slice_replayable = slice_check.independent;
-      result.reduced_trace_artifact = slice_check.artifact;
-      result.slice_replay_detail = slice_check.detail;
-    }
-  }
-  for (auto round = result.rounds.begin(); round != result.rounds.end();) {
-    round->transitions.erase(
-        std::remove_if(
-            round->transitions.begin(), round->transitions.end(),
-            [&](const StepResult& step) {
-              return !selection.occurrences.contains(step.id);
-            }),
-        round->transitions.end());
-    if (round->transitions.empty()) {
-      round = result.rounds.erase(round);
-    } else {
-      ++round;
-    }
-  }
+  result.closed = close;
+  filter_capture(program_, result);
   if (!result.rounds.empty()) result.final_state = result.rounds.back().state;
   else result.final_state.clear();
-  if (close) result.closed = true;
   return result;
 }
 
 std::vector<ClaimEvaluation> Engine::evaluate_claims(
     std::string_view trace_name, bool close) const {
-  return evaluate_trace_claims(*program_.implementation(), captured_trace(trace_name, close));
+  return evaluate_trace_claims(program_, captured_trace(trace_name, close));
 }
 
 std::vector<ClaimEvaluation> evaluate_named_trace(
     const Program& program, std::string_view name) {
-  return evaluate_trace_claims(*program.implementation(), run_named_trace(program, name));
+  return evaluate_trace_claims(program, run_named_trace(program, name));
 }
 
 const ProcedureTraceFrame& captured_procedure_at(

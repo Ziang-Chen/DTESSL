@@ -6,6 +6,8 @@
 
 namespace dtessl::internal {
 
+namespace {
+
 bool capture_path_matches(const StepResult& selected,
                           std::string_view seed) {
   return seed.find('.') == std::string_view::npos
@@ -27,6 +29,17 @@ bool capture_state_matches(
       });
 }
 
+bool capture_temporal_target_matches(const CaptureTemporalRule& rule,
+                                     const StepResult& step) {
+  if (rule.target_kind == CaptureTemporalTargetKind::Transition) {
+    return capture_path_matches(step, rule.target);
+  }
+  const auto active = step.active_states.find(rule.context);
+  return active != step.active_states.end() && active->second == rule.target;
+}
+
+}  // namespace
+
 bool capture_relation_matches(const TraceSnapshot& trace,
                               const StepResult& step,
                               std::string_view procedure) {
@@ -44,15 +57,6 @@ bool capture_relation_matches(const TraceSnapshot& trace,
   return state || path || procedure_match;
 }
 
-bool capture_temporal_target_matches(const CaptureTemporalRule& rule,
-                                     const StepResult& step) {
-  if (rule.target_kind == CaptureTemporalTargetKind::Transition) {
-    return capture_path_matches(step, rule.target);
-  }
-  const auto active = step.active_states.find(rule.context);
-  return active != step.active_states.end() && active->second == rule.target;
-}
-
 CaptureSelection select_capture_occurrences(
     const TraceSnapshot& seeds,
     const std::vector<ParallelStepResult>& rounds,
@@ -64,11 +68,9 @@ CaptureSelection select_capture_occurrences(
     for (const StepResult& step : round.transitions) ordered.push_back(&step);
   }
 
-  const bool has_seeds = !seeds.captured_states.empty() ||
-      !seeds.captured_paths.empty() || !seeds.captured_procedures.empty();
   std::vector<const StepResult*> anchors;
   for (const StepResult* step : ordered) {
-    if (!has_seeds || capture_relation_matches(seeds, *step, step->procedure)) {
+    if (capture_relation_matches(seeds, *step, step->procedure)) {
       anchors.push_back(step);
       result.occurrences.insert(step->id);
     }
@@ -129,19 +131,53 @@ CaptureSelection select_capture_occurrences(
   return result;
 }
 
-bool capture_procedure_selected(
-    const std::set<std::string, std::less<>>& procedures,
-    std::string_view procedure) {
-  return procedures.contains(std::string(procedure));
-}
+// The complete prefix is captured before filtering. A projected view never
+// receives either replay artifact, even when it selects every occurrence.
+void project_procedure_capture(TraceSnapshot& snapshot,
+                               const CaptureSelection& selection) {
+  const bool projected = snapshot.mode == TraceCaptureMode::Projected;
+  const bool single = snapshot.procedure_contexts.size() == 1U;
+  const auto local_selected = [&](std::string_view field) {
+    if (!projected || snapshot.captured_contexts.empty()) return true;
+    if (field.find('.') == std::string_view::npos) return true;
+    return std::any_of(snapshot.captured_contexts.begin(), snapshot.captured_contexts.end(),
+                       [&](const auto& context) { return field.starts_with(context + "."); });
+  };
+  const auto drop_field = [&](const auto& entry) {
+    const std::string_view field = entry.first;
+    const auto dot = field.find('.');
+    // A singleton exports both P.context.field and context.field.
+    if (dot != std::string_view::npos &&
+        snapshot.procedure_contexts.contains(field.substr(0, dot))) {
+      return !selection.procedures.contains(field.substr(0, dot)) ||
+             !local_selected(field.substr(dot + 1));
+    }
+    return !single || !local_selected(field);
+  };
+  const auto drop_local = [&](const auto& entry) {
+    return !local_selected(entry.first);
+  };
+  for (ParallelStepResult& round : snapshot.rounds) {
+    std::erase_if(round.state, drop_field);
+    if (projected) {
+      for (StepResult& step : round.transitions) {
+        std::erase_if(step.before_state, drop_local);
+        std::erase_if(step.state, drop_local);
+      }
+    }
+  }
+  if (!snapshot.rounds.empty()) snapshot.final_state = snapshot.rounds.back().state;
 
-bool capture_qualified_field_selected(
-    const std::set<std::string, std::less<>>& procedures,
-    std::string_view field) {
-  return std::any_of(procedures.begin(), procedures.end(),
-                     [&](const std::string& procedure) {
-                       return field.starts_with(procedure + ".");
-                     });
+  std::erase_if(snapshot.procedure_contexts, [&](const auto& entry) {
+    return !selection.procedures.contains(entry.first);
+  });
+  if (projected) {
+    for (auto& [procedure, state] : snapshot.procedure_states) {
+      std::erase_if(state, drop_local);
+    }
+    snapshot.causal_gaps.push_back(
+        "projected capture omits decisions outside selected procedures, paths, or contexts");
+  }
 }
 
 }  // namespace dtessl::internal

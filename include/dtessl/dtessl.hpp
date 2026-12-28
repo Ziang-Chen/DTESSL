@@ -621,6 +621,8 @@ class Engine {
       std::string_view trace_name, bool close = false) const;
 
  private:
+  // Managed engines have one shared RuntimeContext capture history.
+  friend class RuntimeContext;
   [[nodiscard]] ParallelStepResult step_inputs_at(
       const std::vector<std::pair<Event, std::string>>& inputs,
       std::uint64_t round_id);

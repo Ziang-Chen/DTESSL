@@ -2598,8 +2598,9 @@ void verify_program(Program::Impl& program) {
         }
       }
     }
-    for (const auto& round : trace.replay_procedures) {
-      for (const std::string& procedure : round) {
+    for (const auto& round : trace.replay) {
+      for (const ReplayInjection& injection : round) {
+        const std::string& procedure = injection.procedure;
         if (!program.procedures.contains(procedure)) {
           throw Error("replay references unknown procedure '" + procedure + "'",
                       trace.line, trace.column);
