@@ -103,7 +103,9 @@ proof. The generated values still pass through the same typed constraint,
 `where`, relation, and invariant admission path as ordinary execution.
 Likewise, a Claim, invariant or transition that observes `round` is
 `inconclusive` until a finite logical-time component is explicitly included in
-the product. The Solver never silently folds different times into one digest.
+the product. The check follows named relation rules and derived expressions
+transitively from executable expressions and the selected Claim. An unused
+relation alone does not make a time-independent model inconclusive.
 
 ## Claim automata and results
 
@@ -136,14 +138,19 @@ not first-class runtime values.
 - `P until Q` rejects `not P and not Q`, or a deadlock/cycle that postpones `Q`
   forever.
 - `within(n, P)` uses a bounded monitor counter and rejects after `n`
-  transition distances without `P`; distance zero includes the current state.
+  transition distances without `P`. Distance zero includes the current state.
+  A maximal finite path ending earlier without a witness also fails, for both
+  Claims and transition ensures. Weak until allows such a path while its left
+  operand holds. A deadlock requires complete input enumeration and zero
+  admitted rounds before storage limits are applied. Neither a depth cutoff
+  nor discarded successors can establish a deadlock.
 - `P since Q` uses `S' = Q or (P and S)` and therefore stores one bit per
   syntactic `since`, not the trace prefix.
 - `count T <= n` is likewise a monitor counter in the Product key.
 
 Trace claims use finite-trace semantics and include logical Round 0. Procedure
 claims start from the procedure's declared initial Embedding and quantify
-over all admitted zero-parameter transition paths. `Claim C @ state S` is a
+over admitted paths in the selected exploration profile. `Claim C @ state S` is a
 local check and cannot discharge an unresolved future obligation. A
 `Claim C @ relation R` checks the named RelationPlan at each explored
 Embedding; changes to any typed state dependency therefore produce ordinary
@@ -158,7 +165,7 @@ oldest (and therefore strongest) bounded deadline.
 The Product graph is generated on demand. Immediate rejected states provide
 finite counterexamples; waiting liveness states use cycle detection and return
 a prefix plus a closing cycle edge. A result is `verified` only after complete
-finite closure over the explicit single-transition input alphabet described below; `bounded-verified` means no counterexample was found within the
+finite closure over the selected input alphabet described below. `bounded-verified` means no counterexample was found within the
 configured Product-state/depth bounds.
 
 The CLI reports `embeddings`, `product`, and `snapshots` separately. It is

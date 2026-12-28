@@ -6,7 +6,7 @@
 
 **DTESSL**（Discrete-Time Event System Simulation Language，戴特赛尔）是一个独立的、
 确定性的离散时间事件系统建模、仿真与有界验证语言。当前参考实现是无第三方依赖的
-C++20 库与命令行工具（当前版本 `v0.4.10`）。
+C++20 库与命令行工具（当前版本 `v0.4.11`）。
 
 DTESSL 将递归有类型状态空间、一等有限关系代数、同快照并发因果轮次（`round`）、
 时序性质乘积搜索（`EmbeddingExpand × ClaimMonitor`）、基于 occurrence 的因果捕获重放
@@ -118,6 +118,8 @@ Solver 按显式声明的探索轮廓（`single-transition`、`open-event`、`at
 `atomic-event-bag`）按需展开可达乘积节点，支持同快照并发批次探索与跨 Claim 底图共享，
 寻找有限前缀、死锁或 lasso 反例，并产出可经正式 `Engine` 直接重放的整轮 `OccurrenceInput` 反例。
 无法编译的片段或耗尽的搜索预算不能当作证明成功，应保留 `inconclusive` 或 `bounded-verified`。
+检查器追踪具名关系间接读取的 `round`。真实死锁时，未履行的 `within` 义务失败。
+预算截断不构成死锁。
 
 闭合有限 trace $`\pi=E_0\ldots E_n`$ 上的基本时序读法是：
 

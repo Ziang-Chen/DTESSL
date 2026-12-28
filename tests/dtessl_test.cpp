@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   patch_admission_regressions();
-  require(dtessl::version == "0.4.10", "compiled version must be v0.4.10");
+  require(dtessl::version == "0.4.11", "compiled version must be v0.4.11");
   constexpr std::string_view language_source =
       "// model\nstate Model initial:\n  value: int = 1\n";
   const dtessl::LanguageAnalysis language_analysis =

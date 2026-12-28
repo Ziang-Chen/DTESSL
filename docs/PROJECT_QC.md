@@ -8,9 +8,24 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.10` concurrent exploration, reduced-slice verification,
-  indexed relation plans and independent translation-unit compilation
+- Current target: `v0.4.11` time dependencies, terminal obligations and budget safety
 - Stop orders: none
+
+## v0.4.11 validation
+
+- macOS arm64, Apple Clang 21, Release with warnings as errors and Debug with
+  ASan + UBSan, 70/70 CTest cases passed in each build.
+- `dtessl.exhaustive_dense` and `dtessl.exhaustive_reference` generate 512
+  directed edge masks × 8 Boolean labels with vertex 0 initial, per encoding.
+  Compare always, eventually and within(2) with a direct path oracle, plus
+  max_embeddings=1 with cold and warm caches. The v0.4.10 library failed
+  305 deadlines and 768 cold/warm comparisons per encoding. All deltas are
+  zero in this release. Scope is single-transition, three finite vertices.
+- `dtessl.solver_boundaries` covers all four profiles and both encodings,
+  including indirect time reads vs unused rules, a concrete round-2 violation,
+  strong vs weak until, terminal ensure, and depth/storage cutoffs.
+- Independent validation of replayed violations and strict CLI outcomes remain
+  scheduled for v0.4.12.
 
 ## v0.4.10 validation
 
@@ -193,7 +208,7 @@ Standard, `-Werror`, and ASan/UBSan builds each pass 61/61 tests.
 | Search budgets/plans | Static plan metadata and million-work rollback test | Budget failure leaves round zero | pass |
 | No ambient effects | Engine only returns `ActionPlan` | Host is not invoked by CLI | pass |
 | Runtime memory safety | ASan/UBSan baseline plus bounded scratch-pool unit test | `ScratchPool` used in Solver multiset and cycle-search hot paths | pass |
-| Version identity | CMake/generated header target `0.4.10` | Built CLI reports `v0.4.10` | pass |
+| Version identity | CMake/generated header target `0.4.11` | Built CLI reports `v0.4.11` | pass |
 | Solver semantic seam | Public Solver owns Embedding expansion and Claim search; runtime keeps procedure/replay execution | CLI emits verified/counterexample/inconclusive status without performing ActionPlans | pass |
 | EmbeddingExpand graph | Canonical Embedding codec/store plus explicit directed adjacency; witness parent is not graph topology | Safety path and eventuality lasso fixtures emit reproducible Embedding digests | pass |
 | Compact automaton AST | Single-line parsing, direct typed-AST lowering, deterministic trace and multiline rejection tests | `examples/compact_automaton.dtessl` selects `ctodo.a_to_b` | pass |
@@ -252,7 +267,7 @@ Standard, `-Werror`, and ASan/UBSan builds each pass 61/61 tests.
 | Semantic source boundaries | Private AST lives in `src/internal_ast.hpp`; frontend, instantaneous/relation/capture/trace/monitor semantics, runtime, Solver and backend compile as independent translation units | One public parser and one semantic route remain; standard, `-Werror` and ASan/UBSan suites pass | pass |
 | Occurrence/temporal capture closure | State/transition/procedure seeds select actual occurrences; closed capture emits prefix `TraceArtifact` and verifies standalone `reduced_trace_artifact` slice replayability | CLI, REPL and unit tests cover independent reduced replay and counterfactual route-interference detection | pass |
 | Physical receipt isolation | Public API contains no receipt/journal ingestion | Physical completion remains outside DTESSL | pass |
-| Four AST projections | Architecture specified | Implementations absent | missing |
+| Four AST projections | Execution, monitoring and bounded exploration implemented | Stable external projections and formal export pending | partial |
 
 ## Gaps and blockers
 

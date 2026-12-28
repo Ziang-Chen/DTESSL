@@ -3,6 +3,18 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## v0.4.11
+
+- Follow indirect round reads through named rules and derived relations when
+  checking whether a finite Embedding is sufficient for exploration.
+- Preserve legal successor existence independently of the storage budget.
+  Low-budget searches now agree with and without a pre-populated base graph.
+- Treat pending `within` claims and transition obligations as failures at real
+  deadlocks, including paths shorter than the deadline. Truncated searches
+  retain their bounded status.
+- Check all 4,096 three-state Boolean graphs against independent path oracles
+  in each encoding. Add a native two-round time-dependency regression.
+
 ## v0.4.10
 
 - Add explicit `SolverExplorationProfile` coverage (`single-transition`,

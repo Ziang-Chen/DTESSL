@@ -8,7 +8,7 @@
 deterministic modeling, simulation, and bounded verification language for
 discrete-time event systems. Its reference implementation is a C++20 library
 and command-line tool with no third-party dependencies (current release
-`v0.4.10`).
+`v0.4.11`).
 
 A model combines recursive typed state schemas, first-class finite relational
 algebra, same-snapshot concurrent causal rounds, on-demand temporal product
@@ -88,6 +88,9 @@ build/dtessl trace examples/named_do.dtessl Accepted
 and emits two ordered calls. The trace injects typed input and asserts that the
 engine selects `Dispatch.accept`. The engine records the calls without invoking
 the worker or audit service.
+
+The checker follows round reads through named relations. An unmet `within`
+obligation fails at an early deadlock. A search cutoff cannot establish deadlock.
 
 ## Design and semantics
 

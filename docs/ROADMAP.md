@@ -5,7 +5,7 @@ acceptance slice, not merely a calendar label.
 
 Released foundation: `v0.0.1`, `v0.0.2`, `v0.0.3`, `v0.1.0`, `v0.1.1`,
 `v0.1.2`, `v0.1.3`, `v0.2.0`, `v0.2.1`. Current integration candidate:
-`v0.2.3`; current foundation release: `v0.4.10`.
+`v0.2.3`; current foundation release: `v0.4.11`.
 
 ## Permanent architecture invariant — 2026-08-28
 
@@ -65,6 +65,7 @@ ordered workflow steps. Static topology and dynamic `where` remain distinct.
 | `v0.4.8` | Named typed do contracts | Reusable named ActionPlan templates, closed context/idempotency/result/delivery/ordering/retry/replay traits, TransitionRelation `+ Do(...)` attachment, deterministic materialization and nondeterministic-result reinjection boundary |
 | `v0.4.9` | Correctness patch | Final-minimum select ties, post-merge static-domain admission, GCC temporal operand preservation; checker/capture scope unchanged |
 | `v0.4.10` | Concurrent exploration, slice verification, indexed relation plans | Explicit `single-transition`/`open-event`/`atomic-transition-bag`/`atomic-event-bag` Solver profiles, replayable batch counterexamples, cross-Claim base graph sharing, verified `reduced_trace_artifact` independent-slice replay check, frontier closure, linear DFS `acyclic`, indexed equijoins, state-dependency `RelationPlan` caching, and independent C++20 translation units |
+| `v0.4.11` | Solver correctness | Transitive time dependencies, budget-independent terminality and strong within obligations, exhaustive three-vertex regression corpus |
 | `v0.5.0` | Typed action and scheduler model | Canonical call DAG, typed port registry, `requires` relation, deterministic scheduler queries and backend-neutral ActionPlan API without physical receipt ingestion |
 | `v0.6.0` | Context and Binding | Package/namespace, immutable shared values, first-class Binding skeleton and typed derived bindings, stale generation/fencing tests |
 | `v0.7.0` | Monitor automata and assurance | Compile existing claims/invariants to monitor automata, trace redaction, evidence metadata and refinement-oriented statuses |

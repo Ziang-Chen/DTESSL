@@ -1,0 +1,31 @@
+// The first Tick is an Embedding self-loop. The second observes round 1.
+state S @ sys initial:
+  bad: bool = false
+
+relation Late(x: int):
+  x = 0,
+  round > 0
+
+relation Indirect(x: int):
+  x ~ Late
+
+transition Tick():
+  case go (S @ sys) -> (S @ sys):
+    set @ sys:
+      bad = 0 ~ Indirect
+
+procedure P @ sys:
+  initial (S @ sys)
+
+Claim Safe @ procedure P:
+  always(not bad)
+
+trace History:
+  replay:
+    inject Tick() @ P -> Tick.go
+    inject Tick() @ P -> Tick.go
+  capture closed:
+    procedure (P)
+
+Claim Safety @ trace History:
+  always(not bad)

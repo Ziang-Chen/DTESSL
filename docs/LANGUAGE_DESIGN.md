@@ -747,7 +747,9 @@ search engine. The frontend lowers temporal structure to a typed AST; the
 Solver compiles the supported deterministic fragment to `ClaimMonitor`, then
 explores `EmbeddingExpand × ClaimMonitor`. A `since` subformula stores its recurrence
 bit, not a copy of the history. `eventually` and strong `until` use waiting
-deadlock/cycle detection; `within` uses a bounded counter. Unsupported nesting
+deadlock and cycle detection. A bounded `within` requires a witness by the
+deadline or by an earlier genuine terminal state, whichever comes first.
+Search truncation does not end a logical execution. Unsupported nesting
 returns `inconclusive`, never an optimistic proof.
 
 Product, synchronized event, projection, hiding, renaming, assume/guarantee and

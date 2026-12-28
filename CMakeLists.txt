@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.10)
+set(DTESSL_VERSION 0.4.11)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -57,6 +57,15 @@ install(TARGETS dtessl_cli RUNTIME DESTINATION bin)
 
 if(DTESSL_BUILD_TESTS)
   enable_testing()
+  add_executable(dtessl_exhaustive tests/solver_exhaustive.cpp)
+  target_link_libraries(dtessl_exhaustive PRIVATE dtessl)
+  foreach(encoding IN ITEMS dense reference)
+    add_test(NAME dtessl.exhaustive_${encoding} COMMAND dtessl_exhaustive ${encoding})
+  endforeach()
+  add_executable(dtessl_solver_tests tests/solver_regression.cpp)
+  target_link_libraries(dtessl_solver_tests PRIVATE dtessl)
+  add_test(NAME dtessl.solver_boundaries
+           COMMAND dtessl_solver_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/claims")
   add_executable(dtessl_tests tests/dtessl_test.cpp)
   target_link_libraries(dtessl_tests PRIVATE dtessl)
   add_test(NAME dtessl.minimum_language COMMAND dtessl_tests)

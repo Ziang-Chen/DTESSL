@@ -62,95 +62,80 @@ std::size_t resolve_effective_batch_size(const SolverLimits& limits) {
   return resolved;
 }
 
-bool observes_round(const ExprPtr& expression) {
-  if (!expression) return false;
-  if (expression->kind == Expr::Kind::Name && expression->text == "round") {
-    return true;
-  }
-  if (observes_round(expression->left) || observes_round(expression->right) ||
-      observes_round(expression->third)) {
-    return true;
-  }
-  if (std::any_of(expression->children.begin(), expression->children.end(),
-                  observes_round)) {
-    return true;
-  }
-  if (std::any_of(expression->clauses.begin(), expression->clauses.end(),
-                  [](const ComprehensionClause& clause) {
-                    return observes_round(clause.expression);
-                  })) {
-    return true;
-  }
-  return std::any_of(expression->arms.begin(), expression->arms.end(),
-                     [](const MatchArm& arm) {
-                       return observes_round(arm.body);
-                     });
-}
+// Walk only references from the selected Claim and executable expressions.
+// Named relations form a verified DAG. Memoizing visits keeps diamond-shaped
+// dependencies linear and leaves unused time-dependent declarations harmless.
+class RoundDependencies {
+ public:
+  explicit RoundDependencies(const Program::Impl& program) : program_(program) {}
 
-bool observes_round(const TemporalExprPtr& expression) {
-  if (!expression) return false;
-  return observes_round(expression->atom) || observes_round(expression->left) ||
-         observes_round(expression->right);
-}
-
-bool action_observes_round(const std::shared_ptr<ActionExpr>& action) {
-  if (!action) return false;
-  if (std::any_of(action->arguments.begin(), action->arguments.end(),
-                  [](const ExprPtr& expression) {
-                    return observes_round(expression);
-                  })) {
-    return true;
-  }
-  return std::any_of(action->children.begin(), action->children.end(),
-                     action_observes_round);
-}
-
-bool targets_observe_round(const std::vector<TransitionTarget>& targets) {
-  for (const TransitionTarget& target : targets) {
-    for (const Assignment& assignment : target.assignments) {
-      if (observes_round(assignment.value)) return true;
-    }
-  }
-  return false;
-}
-
-bool program_observes_round(const Program::Impl& program) {
-  for (const State& state : program.states) {
-    if (std::any_of(state.invariants.begin(), state.invariants.end(),
-                    [](const ExprPtr& expression) {
-                      return observes_round(expression);
-                    })) {
-      return true;
-    }
-  }
-  for (const Transition& transition : program.transitions) {
-    const auto relation_observes_round =
-        [](const std::vector<RelationConstraint>& constraints) {
-      return std::any_of(constraints.begin(), constraints.end(),
-                         [](const RelationConstraint& constraint) {
-                           return observes_round(constraint.condition);
-                         });
-    };
-    if (observes_round(transition.condition) ||
-        observes_round(transition.obligation) ||
-        observes_round(transition.optimized_score) ||
-        targets_observe_round(transition.to) ||
-        action_observes_round(transition.action) ||
-        relation_observes_round(transition.relation_constraints)) {
-      return true;
-    }
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      if (observes_round(alternative.condition) ||
-          observes_round(alternative.obligation) ||
-          targets_observe_round(alternative.to) ||
-          action_observes_round(alternative.action) ||
-          relation_observes_round(alternative.relation_constraints)) {
-        return true;
+  bool uses_time(const ClaimDeclaration& claim) {
+    if (reads(claim.property)) return true;
+    for (const auto& state : program_.states) {
+      for (const auto& invariant : state.invariants) {
+        if (reads(invariant)) return true;
       }
     }
+    for (const auto& transition : program_.transitions) {
+      if (reads(transition.optimized_score) || route_reads(transition)) return true;
+      for (const auto& alternative : transition.alternatives) {
+        if (route_reads(alternative)) return true;
+      }
+    }
+    return false;
   }
-  return false;
-}
+
+ private:
+  const Program::Impl& program_;
+  std::set<std::string, std::less<>> visited_;
+
+  bool reads(const ExprPtr& expr) {
+    if (!expr) return false;
+    if (expr->kind == Expr::Kind::Name) {
+      if (expr->text == "round") return true;
+      const auto it = program_.relations.find(expr->text);
+      if (it != program_.relations.end() && visited_.insert(it->first).second) {
+        if (reads(it->second.derived_expression)) return true;
+        for (const auto& clause : it->second.clauses) {
+          if (reads(clause.expression)) return true;
+        }
+      }
+    }
+    if (reads(expr->left) || reads(expr->right) || reads(expr->third)) return true;
+    for (const auto& child : expr->children) if (reads(child)) return true;
+    for (const auto& clause : expr->clauses) if (reads(clause.expression)) return true;
+    for (const auto& arm : expr->arms) if (reads(arm.body)) return true;
+    return false;
+  }
+
+  bool reads(const TemporalExprPtr& expr) {
+    return expr && (reads(expr->atom) || reads(expr->left) || reads(expr->right));
+  }
+
+  bool reads(const std::shared_ptr<ActionExpr>& action) {
+    if (!action) return false;
+    for (const auto& argument : action->arguments) if (reads(argument)) return true;
+    for (const auto& child : action->children) if (reads(child)) return true;
+    return action->kind == ActionExpr::Kind::DoCall &&
+           reads(program_.dos.at(action->function).body);
+  }
+
+  template<class Route>
+  bool route_reads(const Route& route) {
+    if (reads(route.condition) || reads(route.obligation) || reads(route.action)) {
+      return true;
+    }
+    for (const auto& target : route.to) {
+      for (const auto& assignment : target.assignments) {
+        if (reads(assignment.value)) return true;
+      }
+    }
+    for (const auto& constraint : route.relation_constraints) {
+      if (reads(constraint.condition)) return true;
+    }
+    return false;
+  }
+};
 
 struct ExpandedRoundStep {
   std::string summary;
@@ -170,6 +155,8 @@ struct CachedOutgoingEdge {
 
 struct CachedEmbeddingExpansion {
   bool expanded{false};
+  // An admitted edge may have been discarded for lack of storage.
+  bool admitted_any{false};
   bool parameterized_inputs{false};
   bool candidate_limited{false};
   std::optional<std::string> fatal_error;
@@ -262,13 +249,19 @@ bool obligation_has_disposition(
   return false;
 }
 
-bool pending_liveness_obligation(
+// Strong bounded obligations fail on a real terminal state as well as
+// on expiry. They do not require acceptance-cycle detection.
+bool requires_witness(MonitorGoal goal) {
+  return goal == MonitorGoal::Within || needs_acceptance_cycle(goal);
+}
+
+bool pending_terminal_obligation(
     const std::vector<TransitionObligationSpec>& specs,
     const std::vector<ActiveObligation>& obligations) {
   for (std::size_t index = 0; index < specs.size(); ++index) {
     if (obligations[index].active &&
         obligations[index].state.phase == MonitorPhase::Waiting &&
-        needs_acceptance_cycle(specs[index].monitor.goal)) return true;
+        requires_witness(specs[index].monitor.goal)) return true;
   }
   return false;
 }
@@ -554,6 +547,7 @@ void expand_base_embedding(const Program::Impl& program,
     }
   }
 
+  expansion.admitted_any = !admitted_rounds.empty();
   bool truncated_by_embedding_limit = false;
   for (ExpandedRoundStep& step : admitted_rounds) {
     Embedding embedding = embedding_of(step.successor);
@@ -641,7 +635,7 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   result.claim = claim->name;
   result.profile = limits.profile;
   result.effective_max_batch_size = effective_batch_size;
-  if (observes_round(claim->property) || program_observes_round(program)) {
+  if (RoundDependencies(program).uses_time(*claim)) {
     result.status = ClaimSolveStatus::Inconclusive;
     result.detail =
         "round-dependent semantics need an explicit finite time model in the "
@@ -873,7 +867,6 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
     if (expansion.parameterized_inputs) parameterized_inputs = true;
     if (expansion.candidate_limited) candidate_limited = true;
 
-    const bool enabled_any = !expansion.edges.empty();
     for (const CachedOutgoingEdge& edge : expansion.edges) {
       if (!reachable_embeddings.contains(edge.target_embedding) &&
           reachable_embeddings.size() >= limits.max_embeddings) {
@@ -933,12 +926,12 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
                           edge.inputs, edge.delta});
     }
 
-    const bool pending_claim = needs_acceptance_cycle(monitor.goal) &&
+    const bool pending_claim = requires_witness(monitor.goal) &&
         nodes[cursor].monitor.phase == MonitorPhase::Waiting;
-    const bool pending_ensure = pending_liveness_obligation(
+    const bool pending_ensure = pending_terminal_obligation(
         obligation_specs, nodes[cursor].obligations);
-    if ((pending_claim || pending_ensure) && !enabled_any &&
-        !parameterized_inputs && !candidate_limited) {
+    if ((pending_claim || pending_ensure) && !expansion.admitted_any &&
+        !expansion.parameterized_inputs && !expansion.candidate_limited) {
       result.status = ClaimSolveStatus::Counterexample;
       result.counterexample = counterexample(cursor);
       result.detail = "pending temporal obligation reaches a deadlock";
