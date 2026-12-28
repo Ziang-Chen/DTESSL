@@ -8,8 +8,33 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.11` time dependencies, terminal obligations and budget safety
+- Current target: `v0.4.12` validated counterexamples, coverage and strict CLI
 - Stop orders: none
+
+## v0.4.12 validation
+
+- macOS arm64, Apple Clang 21. Clean Release with warnings as errors and
+  Debug with ASan + UBSan (no recovery) each passed 73/73 CTest cases.
+  Both encodings checked all 4,096 three-state models with zero disagreements
+  for always, eventually, within(2), cold and warm limits. Every counterexample
+  in those runs was also validated against a fresh Engine and monitor product.
+- `dtessl.solver_witnesses` checks source, query, solver version, profile,
+  bounds, per-frame input, route, state, delta, finite violation and loop
+  boundaries. Removing Break from the bundled safety witness returned a
+  zero-round success on v0.4.11. Both public entry points now reject it.
+- `dtessl.solver_boundaries` and `dtessl.solver_budget` cover indirect and
+  derived round reads, real vs truncated deadlocks, finite and terminal
+  ensures, duplicate events, ordinary bool enumeration, and 89/90 input
+  bag boundaries. The closure test checks that 91 chain nodes fit (4,095
+  rows) and 92 fail the row budget without committing a round.
+- `tests/verify_cli.cmake` passed from both the build and a temporary install
+  for strict exits, finite, lasso, relation and concurrent witnesses. Tests
+  compare exact exit codes, parse structured results and recompute the source
+  SHA-256. Legacy verdict exit codes remain available.
+- The validator independently replays the supplied path and re-enumerates
+  deadlocks, sharing the production reducer and monitor semantics. It does
+  not certify positive results. No external solver, GCC or VM integration
+  run is claimed for these releases.
 
 ## v0.4.11 validation
 
@@ -24,8 +49,6 @@ Updated: 2026-12-28, Asia/Shanghai
 - `dtessl.solver_boundaries` covers all four profiles and both encodings,
   including indirect time reads vs unused rules, a concrete round-2 violation,
   strong vs weak until, terminal ensure, and depth/storage cutoffs.
-- Independent validation of replayed violations and strict CLI outcomes remain
-  scheduled for v0.4.12.
 
 ## v0.4.10 validation
 
@@ -208,7 +231,7 @@ Standard, `-Werror`, and ASan/UBSan builds each pass 61/61 tests.
 | Search budgets/plans | Static plan metadata and million-work rollback test | Budget failure leaves round zero | pass |
 | No ambient effects | Engine only returns `ActionPlan` | Host is not invoked by CLI | pass |
 | Runtime memory safety | ASan/UBSan baseline plus bounded scratch-pool unit test | `ScratchPool` used in Solver multiset and cycle-search hot paths | pass |
-| Version identity | CMake/generated header target `0.4.11` | Built CLI reports `v0.4.11` | pass |
+| Version identity | CMake/generated header target `0.4.12` | Built CLI reports `v0.4.12` | pass |
 | Solver semantic seam | Public Solver owns Embedding expansion and Claim search; runtime keeps procedure/replay execution | CLI emits verified/counterexample/inconclusive status without performing ActionPlans | pass |
 | EmbeddingExpand graph | Canonical Embedding codec/store plus explicit directed adjacency; witness parent is not graph topology | Safety path and eventuality lasso fixtures emit reproducible Embedding digests | pass |
 | Compact automaton AST | Single-line parsing, direct typed-AST lowering, deterministic trace and multiline rejection tests | `examples/compact_automaton.dtessl` selects `ctodo.a_to_b` | pass |

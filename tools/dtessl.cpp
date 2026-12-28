@@ -338,6 +338,106 @@ std::string occurrence_input_text(const dtessl::OccurrenceInput& input) {
   return result;
 }
 
+std::string json_string(std::string_view text) {
+  std::ostringstream out;
+  out << '"';
+  for (char ch : text) {
+    const auto byte = static_cast<unsigned char>(ch);
+    if (ch == '"' || ch == '\\') {
+      out << '\\' << ch;
+    } else if (byte < 0x20U) {
+      out << "\\u00" << std::hex << std::setfill('0') << std::setw(2)
+          << static_cast<unsigned>(byte);
+    } else {
+      out << ch;
+    }
+  }
+  out << '"';
+  return out.str();
+}
+
+// Emit a JSON document (also valid YAML 1.2). The caller has already
+// validated any witness with the original query, outside the search graph.
+void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& r) {
+  const auto& c = r.coverage;
+  out << std::boolalpha
+      << "{\"schema\":\"dtessl.verify.v1\",\"version\":" << json_string(r.solver_version)
+      << ",\"source_sha256\":" << json_string(r.source_digest)
+      << ",\"status\":" << json_string(dtessl::claim_solve_status_name(r.status))
+      << ",\"claim\":" << json_string(r.claim)
+      << ",\"detail\":" << json_string(r.detail)
+      << ",\"scope\":{\"profile\":" << json_string(dtessl::solver_exploration_profile_name(r.profile))
+      << ",\"max_batch_size\":" << r.effective_max_batch_size
+      << ",\"max_depth\":" << r.limits.max_depth
+      << ",\"max_embeddings\":" << r.limits.max_embeddings
+      << ",\"max_round_candidates\":" << r.limits.max_round_candidates
+      << "},\"coverage\":{\"input_domain_complete\":" << c.input_domain_complete
+      << ",\"candidate_enumeration_complete\":" << c.candidate_enumeration_complete
+      << ",\"depth_limited\":" << c.depth_limited
+      << ",\"embedding_limited\":" << c.embedding_limited
+      << ",\"candidate_limited\":" << c.candidate_limited
+      << ",\"truncated\":" << c.truncated()
+      << "},\"explored\":{\"embeddings\":" << r.explored_embeddings
+      << ",\"product\":" << r.explored_product_states
+      << ",\"snapshots\":" << r.executable_embedding_snapshots
+      << ",\"monitors\":" << r.claim_monitor_states
+      << ",\"edges\":" << r.explored_edges
+      << ",\"depth\":" << r.max_depth_reached
+      << "},\"witness\":";
+  if (r.status != dtessl::ClaimSolveStatus::Counterexample) {
+    out << "null}\n";
+    return;
+  }
+  out << "{\"kind\":" << json_string(dtessl::counterexample_kind_name(r.witness_kind))
+      << ",\"property\":" << json_string(r.violated_property)
+      << ",\"replay_verified\":true,\"property_violation_verified\":true"
+      << ",\"loop_start\":" << (r.loop_start ? std::to_string(*r.loop_start) : "null")
+      << ",\"frames\":[";
+  bool first = true;
+  for (const auto& frame : r.counterexample) {
+    if (!first) out << ',';
+    first = false;
+    out << "{\"depth\":" << frame.depth
+        << ",\"embedding\":" << json_string(frame.embedding_digest)
+        << ",\"transitions\":[";
+    for (std::size_t i = 0; i < frame.transitions.size(); ++i) {
+      if (i) out << ',';
+      out << json_string(frame.transitions[i]);
+    }
+    out << "],\"inputs\":[";
+    for (std::size_t i = 0; i < frame.inputs.size(); ++i) {
+      if (i) out << ',';
+      const auto& input = frame.inputs[i];
+      out << "{\"kind\":"
+          << (input.kind == dtessl::OccurrenceInputKind::Event ? "\"event\"" : "\"transition\"")
+          << ",\"symbol\":" << json_string(input.symbol)
+          << ",\"event\":" << json_string(input.event)
+          << ",\"procedure\":" << json_string(input.target_procedure)
+          << ",\"context\":" << json_string(input.target_context)
+          << ",\"fields\":{";
+      bool first_field = true;
+      for (const auto& [name, value] : input.fields) {
+        if (!first_field) out << ',';
+        first_field = false;
+        out << json_string(name) << ':' << json_string(dtessl::value_text(value));
+      }
+      out << "}}";
+    }
+    out << "]}";
+  }
+  out << "]}}\n";
+}
+
+int verification_exit(dtessl::ClaimSolveStatus status, bool strict) {
+  switch (status) {
+    case dtessl::ClaimSolveStatus::Verified: return 0;
+    case dtessl::ClaimSolveStatus::Counterexample: return 3;
+    case dtessl::ClaimSolveStatus::BoundedVerified: return strict ? 4 : 0;
+    case dtessl::ClaimSolveStatus::Inconclusive: return strict ? 5 : 0;
+  }
+  return 1;
+}
+
 std::map<std::string, dtessl::Value, std::less<>> qualified_runtime_state(
     const std::map<std::string, dtessl::Value, std::less<>>& state) {
   const bool has_qualified = std::any_of(
@@ -951,7 +1051,7 @@ void usage(std::ostream& out) {
       << "  dtessl features <program.dtessl>\n"
       << "  dtessl plans <program.dtessl>\n"
       << "  dtessl bench <program.dtessl> <Transition> [iterations]\n"
-      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N]\n"
+      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]\n"
       << "  dtessl descriptor-check <model.semantic>\n"
       << "  dtessl descriptor-generate <model.semantic>\n"
       << "  dtessl descriptor-source-map <model.semantic>\n"
@@ -1170,12 +1270,32 @@ int main(int argc, char** argv) {
     if (command == "verify-claim") {
       if (argc < 4) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N]");
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]");
       }
       dtessl::SolverLimits limits;
+      bool strict = false;
+      bool json = false;
       std::vector<std::string_view> positional;
       for (int argument = 4; argument < argc; ++argument) {
         const std::string_view text = argv[argument];
+        if (text == "--require-verified") {
+          strict = true;
+          continue;
+        }
+        if (text == "--json") {
+          json = true;
+          continue;
+        }
+        if (text.starts_with("--max-round-candidates=")) {
+          const auto value = text.substr(std::string_view("--max-round-candidates=").size());
+          const auto parsed = std::from_chars(value.data(), value.data() + value.size(),
+                                              limits.max_round_candidates);
+          if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+              limits.max_round_candidates == 0U) {
+            throw dtessl::Error("max-round-candidates must be a positive integer");
+          }
+          continue;
+        }
         if (text.starts_with("--profile=")) {
           const std::string_view value = text.substr(10U);
           if (value == "single-transition" || value == "singleton") {
@@ -1209,7 +1329,7 @@ int main(int argc, char** argv) {
       }
       if (positional.size() > 2U) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N]");
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]");
       }
       const auto parse_limit = [&](std::size_t index, std::size_t& target,
                                    std::string_view description) {
@@ -1226,6 +1346,13 @@ int main(int argc, char** argv) {
       parse_limit(1U, limits.max_embeddings, "max-embeddings");
       const dtessl::ClaimSolveResult verified =
           dtessl::Solver(program).verify_claim(argv[3], limits);
+      if (verified.status == dtessl::ClaimSolveStatus::Counterexample) {
+        (void)dtessl::validate_counterexample(program, argv[3], limits, verified);
+      }
+      if (json) {
+        print_verification_json(std::cout, verified);
+        return verification_exit(verified.status, strict);
+      }
       std::cout << dtessl::claim_solve_status_name(verified.status)
                 << " claim=" << verified.claim
                 << " embeddings=" << verified.explored_embeddings
@@ -1252,7 +1379,13 @@ int main(int argc, char** argv) {
         }
         std::cout << '\n';
       }
-      return verified.status == dtessl::ClaimSolveStatus::Counterexample ? 3 : 0;
+      if (verified.witness_kind != dtessl::CounterexampleKind::None) {
+        std::cout << "validated " << dtessl::counterexample_kind_name(verified.witness_kind)
+                  << " property=" << verified.violated_property;
+        if (verified.loop_start) std::cout << " loop-start=" << *verified.loop_start;
+        std::cout << '\n';
+      }
+      return verification_exit(verified.status, strict);
     }
     if (command == "check") {
       if (argc != 3) throw dtessl::Error("check does not accept event arguments");

@@ -3,6 +3,21 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## v0.4.12
+
+- Add `validate_counterexample` with trusted Claim and limits. Rebuild the
+  monitor product over a fresh replay, verify terminal input exhaustion or
+  full product loop closure, and reject truncated or mismatched witnesses.
+  Existing `replay_counterexample` callers receive the stricter checks.
+- Record source SHA-256, solver version, exploration scope, cutoff reasons,
+  violation target and loop entry. The CLI validates every counterexample.
+  Add `--max-round-candidates=N`, `--json` and opt-in `--require-verified`
+  exits 4 (bounded) and 5 (inconclusive). Default verdict exits are unchanged.
+- Enumerate plain Boolean parameters as documented, preserving explicit
+  subsets and both input kinds. Check 89/90-input candidate limits and
+  91/92-node closure row limits. Validate every generated counterexample
+  in the exhaustive graph suite.
+
 ## v0.4.11
 
 - Follow indirect round reads through named rules and derived relations when

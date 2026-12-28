@@ -501,6 +501,10 @@ void verify_lifecycle_literals(const SemanticDescriptor& descriptor) {
 
 }  // namespace
 
+namespace internal {
+std::string source_digest(std::string_view source) { return sha256(source); }
+}  // namespace internal
+
 std::string_view semantic_provenance_name(SemanticProvenance provenance) noexcept {
   switch (provenance) {
     case SemanticProvenance::GeneratedOperationalMirror:

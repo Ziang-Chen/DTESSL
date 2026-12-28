@@ -31,6 +31,8 @@
 namespace dtessl {
 namespace internal {
 
+std::string source_digest(std::string_view source);
+
 struct FiniteDomainSpec {
   enum class Kind { Enumeration, IntegerRange };
   Kind kind{Kind::Enumeration};
@@ -679,6 +681,7 @@ struct DenseRouteStateIndexBucket {
 }  // namespace internal
 
 struct Program::Impl {
+  std::string source_digest;
   internal::TypeRegistry types;
   internal::FunctionRegistry functions;
   internal::RelationRegistry relations;

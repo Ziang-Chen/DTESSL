@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   patch_admission_regressions();
-  require(dtessl::version == "0.4.11", "compiled version must be v0.4.11");
+  require(dtessl::version == "0.4.12", "compiled version must be v0.4.12");
   constexpr std::string_view language_source =
       "// model\nstate Model initial:\n  value: int = 1\n";
   const dtessl::LanguageAnalysis language_analysis =
@@ -3303,13 +3303,25 @@ transition BumpUnrelated @ Bump():
 )DTESSL";
     const dtessl::Program indexed_rel_program =
         dtessl::parse(indexed_relation_source);
-    for (const std::int64_t nodes : {40, 64, 90}) {
+    for (const std::int64_t nodes : {40, 64, 90, 91, 92}) {
       dtessl::ValueRelation chain{2U, {}};
       for (std::int64_t idx = 0; idx + 1 < nodes; ++idx) {
         chain.rows.push_back(
             dtessl::ValueTuple{{dtessl::Value(idx), dtessl::Value(idx + 1)}});
       }
       dtessl::Engine bench_engine(indexed_rel_program, encoding);
+      if (nodes == 92) {
+        bool row_limit = false;
+        try {
+          (void)bench_engine.step({"Load", {{"next_edges", dtessl::Value(chain)}}});
+        } catch (const dtessl::Error& error) {
+          row_limit = std::string_view(error.what()).find("closure exceeds row budget") !=
+                      std::string_view::npos;
+        }
+        require(row_limit && bench_engine.current_round() == 0U,
+                "4186 closure rows must hit the output limit atomically");
+        continue;
+      }
       const dtessl::StepResult loaded = bench_engine.step(
           {"Load", {{"next_edges", dtessl::Value(std::move(chain))}}});
       const std::int64_t expected_pairs = nodes * (nodes - 1) / 2;

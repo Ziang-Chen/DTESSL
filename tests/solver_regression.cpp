@@ -22,6 +22,191 @@ std::string fixture(const std::string& dir, const std::string& file) {
   return out.str();
 }
 
+template<class Test>
+void reject(Test attempt, std::string_view message) {
+  try {
+    attempt();
+  } catch (const Error&) {
+    return;
+  }
+  throw Error(std::string(message));
+}
+
+void check_witnesses(const std::string& dir, SolverEncoding encoding) {
+  using Kind = CounterexampleKind;
+  const auto source = fixture(dir, "safety_counterexample.dtessl");
+  const auto program = parse(source);
+  const auto valid = Solver(program, encoding).verify_claim("NoFailure");
+  const auto other = encoding == SolverEncoding::DenseIds
+      ? SolverEncoding::ReferenceStrings : SolverEncoding::DenseIds;
+  require(valid.witness_kind == Kind::Finite &&
+              validate_counterexample(parse(source), "NoFailure", {}, valid, other)
+                      .rounds.size() == 1, "finite witness failed across encodings");
+  const auto corrupt = [&](auto mutate) {
+    auto bad = valid;
+    mutate(bad);
+    reject([&] { (void)validate_counterexample(program, "NoFailure", {}, bad, encoding); },
+           "accepted incorrect finite witness");
+  };
+  corrupt([](auto& r) { r.counterexample.pop_back(); });
+  corrupt([](auto& r) { r.counterexample.front().depth = 1; });
+  corrupt([](auto& r) { r.counterexample.back().depth = 9; });
+  corrupt([](auto& r) { r.counterexample.back().inputs.clear(); });
+  corrupt([](auto& r) { r.counterexample.back().embedding_digest.clear(); });
+  corrupt([](auto& r) { r.counterexample.back().delta = {}; });
+  corrupt([](auto& r) { r.counterexample.back().transitions.clear(); });
+  corrupt([](auto& r) { r.counterexample.back().inputs.front().kind = OccurrenceInputKind::Event; });
+  corrupt([](auto& r) { r.profile = Profile::OpenEvent; });
+  corrupt([](auto& r) { r.effective_max_batch_size = 2; });
+  corrupt([](auto& r) { r.limits.max_embeddings = 1; });
+  corrupt([](auto& r) { r.claim = "other"; });
+  corrupt([](auto& r) { r.violated_property = "other"; });
+  corrupt([](auto& r) { r.solver_version = "0.0.0"; });
+  corrupt([](auto& r) { r.source_digest.clear(); });
+  corrupt([](auto& r) { r.witness_kind = Kind::Deadlock; });
+  auto prefix = valid;
+  prefix.counterexample.pop_back();
+  reject([&] { (void)replay_counterexample(program, prefix, encoding); },
+         "replay accepted a deleted Break transition");
+  const auto changed = parse(source + "\n// different source revision\n");
+  reject([&] { (void)validate_counterexample(changed, valid, encoding); },
+         "accepted a witness for a different source");
+  const auto cyclic = parse(fixture(dir, "eventually_counterexample.dtessl"));
+  const auto loop = Solver(cyclic, encoding).verify_claim("Completes");
+  require(loop.witness_kind == Kind::Lasso && loop.loop_start == 0U &&
+              validate_counterexample(cyclic, loop, other).rounds.size() == 2,
+          "lasso did not close at the original product");
+  auto bad_loop = loop;
+  bad_loop.loop_start = 1;
+  reject([&] { (void)validate_counterexample(cyclic, bad_loop, encoding); },
+         "accepted an incorrect loop boundary");
+  bad_loop = loop;
+  bad_loop.counterexample.pop_back();
+  reject([&] { (void)validate_counterexample(cyclic, bad_loop, encoding); },
+         "accepted a lasso without its closing edge");
+  bad_loop = loop;
+  bad_loop.loop_start.reset();
+  bad_loop.witness_kind = Kind::Deadlock;
+  reject([&] { (void)validate_counterexample(cyclic, bad_loop, encoding); },
+         "accepted a live state as deadlock");
+
+  // A true self-loop in the Embedding can change the product via an ensure.
+  // Moving the loop to the initial state must then invalidate the witness.
+  const auto ensuring = parse(R"(state S initial:
+  done: bool = false
+transition Tick():
+  case wait (S) -> (S):
+    ensure:
+      eventually(done)
+procedure P @ local:
+  initial (S)
+Claim Safe @ procedure P:
+  always(not done)
+)");
+  auto pending = Solver(ensuring, encoding).verify_claim("Safe");
+  require(pending.loop_start == 1U && pending.violated_property == "Tick.wait.ensure" &&
+              validate_counterexample(ensuring, pending, encoding).rounds.size() == 2,
+          "wrong ensure loop");
+  pending.loop_start = 0U;
+  reject([&] { (void)validate_counterexample(ensuring, pending, encoding); },
+         "accepted loop with changed obligation history");
+}
+
+void check_candidate_budget(SolverEncoding encoding) {
+  // The first probe rejects. A truncated suffix cannot prove deadlock,
+  // even if exhaustive exploration would also find no admitted input.
+  const auto blocked = parse(R"(state S initial:
+  done: bool = false
+transition Block(flag: bool):
+  case off (S) -> (S):
+    where:
+      false
+procedure P @ local:
+  initial (S)
+Claim Finish @ procedure P:
+  eventually(done)
+)");
+  for (const auto profile : profiles) {
+    SolverLimits cap;
+    cap.profile = profile;
+    Solver solver(blocked, encoding);
+    auto genuine = solver.verify_claim("Finish", cap);
+    require(genuine.witness_kind == CounterexampleKind::Deadlock &&
+                validate_counterexample(blocked, genuine, encoding).rounds.empty(),
+            "real initial deadlock was not confirmed");
+    cap.max_round_candidates = 1;
+    const auto partial = solver.verify_claim("Finish", cap);
+    require(partial.status == Status::BoundedVerified && partial.coverage.candidate_limited &&
+                partial.counterexample.empty(), "candidate limit fabricated a deadlock");
+    genuine.limits = cap;
+    reject([&] { (void)validate_counterexample(blocked, "Finish", cap, genuine, encoding); },
+           "incomplete terminal enumeration was accepted");
+  }
+  // A positive guard must still observe the second Boolean value.
+  const auto boolean = parse(R"(state S @ local initial:
+  ok: bool = true
+transition Check(flag: bool):
+  case setflag (S @ local) -> (S @ local):
+    where:
+      flag
+    set @ local:
+      ok = not flag
+procedure P @ local:
+  initial (S)
+Claim Safe @ procedure P:
+  always(ok)
+)");
+  for (const auto profile : profiles) {
+    SolverLimits scope;
+    scope.profile = profile;
+    const auto result = Solver(boolean, encoding).verify_claim("Safe", scope);
+    require(result.status == Status::Counterexample &&
+                result.coverage.input_domain_complete &&
+                validate_counterexample(boolean, result, encoding).rounds.at(0)
+                    .transitions.at(0).input.fields.at("flag").as_bool(),
+            "ordinary bool did not enumerate both inputs");
+  }
+  const auto model = [](unsigned last) {
+    return parse("state S @ sys initial:\n  ok: bool = true\n"
+                 "transition Ping(i: int32[0:1:" + std::to_string(last) + "]):\n"
+                 "  case go (S @ sys) -> (S @ sys):\n    where:\n      true\n"
+                 "procedure P @ sys:\n  initial (S @ sys)\n"
+                 "Claim Safe @ procedure P:\n  always(ok)\n"
+                 "Claim Once @ procedure P:\n  count Ping <= 1\n");
+  };
+  SolverLimits limits;
+  limits.profile = Profile::AtomicTransitionBag;
+  const auto below = Solver(model(88), encoding).verify_claim("Safe", limits);
+  require(below.status == Status::Verified && !below.coverage.truncated() &&
+              below.explored_edges == 4094, "89-input bag should close");
+  const auto above = Solver(model(89), encoding).verify_claim("Safe", limits);
+  require(above.status == Status::BoundedVerified && above.coverage.candidate_limited &&
+              !above.coverage.candidate_enumeration_complete &&
+              above.explored_edges == 4096, "90-input bag should truncate");
+  const auto ping = model(1);
+  for (auto profile : {Profile::AtomicTransitionBag, Profile::AtomicEventBag}) {
+    limits.profile = profile;
+    Solver solver(ping, encoding);
+    const auto twice = solver.verify_claim("Once", limits);
+    require(twice.witness_kind == CounterexampleKind::Finite &&
+                twice.counterexample.size() == 2 &&
+                twice.counterexample.back().inputs.size() == 2 &&
+                validate_counterexample(ping, "Once", limits, twice, encoding)
+                        .rounds.size() == 1, "duplicate occurrences did not violate count");
+    auto single = twice;
+    auto& last = single.counterexample.back();
+    last.inputs.pop_back();
+    last.transitions.pop_back();
+    last.transition = last.transitions.front();
+    reject([&] { (void)validate_counterexample(ping, single, encoding); },
+           "accepted one occurrence for a two-occurrence violation");
+    auto wrong = limits;
+    wrong.profile = Profile::OpenEvent;
+    reject([&] { (void)validate_counterexample(ping, "Once", wrong, twice, encoding); },
+           "accepted wrong exploration profile");
+  }
+}
+
 void check_deadlines(SolverEncoding encoding) {
   const std::string model = R"(state Cold @ sys initial:
   done: bool = false
@@ -55,6 +240,13 @@ Claim Safe @ procedure P:
   with_ensure.insert(with_ensure.find("procedure P"), "    ensure:\n      within(2, done)\n");
   const auto program = parse(model);
   const auto obligations = parse(with_ensure);
+  with_ensure.replace(with_ensure.find("within(2"), 8, "within(0");
+  const auto immediate = parse(with_ensure);
+  const auto failed_ensure = Solver(immediate, encoding).verify_claim("Safe");
+  require(failed_ensure.witness_kind == CounterexampleKind::Finite &&
+              failed_ensure.violated_property == "Start.go.ensure" &&
+              validate_counterexample(immediate, failed_ensure, encoding).rounds.size() == 1,
+          "finite ensure was not confirmed");
   require(evaluate_named_trace(program, "History").at(0).status == ClaimStatus::Violated,
           "closed trace missed deadline");
   for (const auto profile : profiles) {
@@ -63,6 +255,7 @@ Claim Safe @ procedure P:
     limits.profile = profile;
     for (const auto* name : {"Deadline", "Strong", "Immediate"}) {
       const auto failed = solver.verify_claim(name, limits);
+      (void)validate_counterexample(program, name, limits, failed, encoding);
       require(failed.status == Status::Counterexample &&
                   failed.counterexample.back().depth ==
                       (std::string_view(name) == "Immediate" ? 0U : 1U),
@@ -70,8 +263,15 @@ Claim Safe @ procedure P:
     }
     require(solver.verify_claim("Weak", limits).status == Status::Verified,
             "weak until was treated as a strong obligation");
-    require(Solver(obligations, encoding).verify_claim("Safe", limits).status ==
-                Status::Counterexample, "terminal ensure was ignored");
+    const auto ensure = Solver(obligations, encoding).verify_claim("Safe", limits);
+    require(ensure.witness_kind == CounterexampleKind::Deadlock &&
+                ensure.violated_property == "Start.go.ensure" &&
+                validate_counterexample(obligations, ensure, encoding).rounds.size() == 1,
+            "terminal ensure was ignored");
+    auto fake = solver.verify_claim("Deadline", limits);
+    fake.counterexample.pop_back();
+    reject([&] { (void)validate_counterexample(program, fake, encoding); },
+           "accepted a truncated path as a deadlock");
     limits.max_depth = 1;
     require(solver.verify_claim("Deadline", limits).status == Status::BoundedVerified,
             "depth cutoff became a terminal path");
@@ -96,12 +296,34 @@ void check_boundaries(const std::string& dir, SolverEncoding encoding) {
   const auto pos = source.find("0 ~ Indirect");
   source.replace(pos, std::string("0 ~ Indirect").size(), "false");
   const auto unused = parse(source + "\nClaim LateGuard @ procedure P:\n  always(0 ~ Late)\n");
+  const auto derived = parse(R"(state S @ sys initial:
+  bad: bool = false
+  domain_set: set<int> = {0}
+
+relation Late(x: int):
+  x in domain_set,
+  round > 0
+
+relation Later: relation int = Late
+
+transition Tick():
+  case go (S @ sys) -> (S @ sys):
+    set @ sys:
+      bad = 0 ~ Later
+
+procedure P @ sys:
+  initial (S @ sys)
+Claim Safe @ procedure P:
+  always(not bad)
+)");
   const auto completes = parse(fixture(dir, "eventually_verified.dtessl"));
   for (const auto profile : profiles) {
     SolverLimits limits;
     limits.profile = profile;
     require(Solver(clock, encoding).verify_claim("Safe", limits).status ==
                 Status::Inconclusive, "indirect time dependency missed");
+    require(Solver(derived, encoding).verify_claim("Safe", limits).status ==
+                Status::Inconclusive, "derived time dependency missed");
     Solver scoped(unused, encoding);
     require(scoped.verify_claim("Safe", limits).status == Status::Verified &&
                 scoped.verify_claim("LateGuard", limits).status == Status::Inconclusive,
@@ -118,11 +340,20 @@ void check_boundaries(const std::string& dir, SolverEncoding encoding) {
 }  // namespace
 
 int main(int argc, char** argv) try {
-  if (argc != 2) return 2;
+  if (argc != 3) return 2;
   for (const auto encoding : {dtessl::SolverEncoding::DenseIds,
                               dtessl::SolverEncoding::ReferenceStrings}) {
-    check_boundaries(argv[1], encoding);
-    check_deadlines(encoding);
+    const std::string_view suite = argv[2];
+    if (suite == "boundaries") {
+      check_boundaries(argv[1], encoding);
+      check_deadlines(encoding);
+    } else if (suite == "witnesses") {
+      check_witnesses(argv[1], encoding);
+    } else if (suite == "budget") {
+      check_candidate_budget(encoding);
+    } else {
+      return 2;
+    }
   }
   return 0;
 } catch (const std::exception& e) {

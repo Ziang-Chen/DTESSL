@@ -8,7 +8,7 @@
 deterministic modeling, simulation, and bounded verification language for
 discrete-time event systems. Its reference implementation is a C++20 library
 and command-line tool with no third-party dependencies (current release
-`v0.4.11`).
+`v0.4.12`).
 
 A model combines recursive typed state schemas, first-class finite relational
 algebra, same-snapshot concurrent causal rounds, on-demand temporal product
@@ -183,6 +183,12 @@ across Claims on one Solver instance, searches for finite-prefix, deadlock, or
 lasso counterexamples, and emits round `OccurrenceInput` batches replayable on
 the production `Engine`. Unsupported fragments and exhausted search budgets are
 never reported as proofs; they return `inconclusive` or `bounded-verified`.
+
+The CLI checks every counterexample from a fresh initial state. Add
+`--require-verified --json` for automated checks with explicit scope,
+cutoff reasons and validated witnesses. Exit codes 0, 3, 4 and 5 mean
+verified, counterexample, bounded-verified and inconclusive respectively.
+See the [CLI contract](docs/SOLVER.md#cli-contract) for compatibility details.
 
 For a closed finite trace $`\pi=E_0\ldots E_n`$, basic temporal operators read:
 

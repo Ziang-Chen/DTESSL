@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.11)
+set(DTESSL_VERSION 0.4.12)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -64,8 +64,10 @@ if(DTESSL_BUILD_TESTS)
   endforeach()
   add_executable(dtessl_solver_tests tests/solver_regression.cpp)
   target_link_libraries(dtessl_solver_tests PRIVATE dtessl)
-  add_test(NAME dtessl.solver_boundaries
-           COMMAND dtessl_solver_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/claims")
+  foreach(suite IN ITEMS boundaries witnesses budget)
+    add_test(NAME dtessl.solver_${suite}
+             COMMAND dtessl_solver_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/claims" ${suite})
+  endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)
   target_link_libraries(dtessl_tests PRIVATE dtessl)
   add_test(NAME dtessl.minimum_language COMMAND dtessl_tests)
@@ -159,14 +161,17 @@ if(DTESSL_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/relation_properties.dtessl
                    ReachIsTransitive)
   set_tests_properties(dtessl.relation_claim_verified PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=ReachIsTransitive")
-  add_test(NAME dtessl.relation_claim_counterexample
-           COMMAND $<TARGET_FILE:dtessl_cli>
-                   verify-claim
-                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/relation_properties.dtessl
-                   ReachIsAcyclic)
-  set_tests_properties(dtessl.relation_claim_counterexample PROPERTIES
-                       WILL_FAIL TRUE)
+                       PASS_REGULAR_EXPRESSION "^verified claim=ReachIsTransitive")
+  function(dtessl_verification_test name suite)
+    add_test(NAME dtessl.${name}
+             COMMAND ${CMAKE_COMMAND}
+                     -DCLI=$<TARGET_FILE:dtessl_cli>
+                     -DCLAIMS=${CMAKE_CURRENT_SOURCE_DIR}/examples/claims
+                     -DRELEASE=${DTESSL_VERSION}
+                     -DCASE=${suite}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_cli.cmake)
+  endfunction()
+  dtessl_verification_test(relation_claim_counterexample relation)
   add_test(NAME dtessl.relation_property_features
            COMMAND $<TARGET_FILE:dtessl_cli>
                    features
@@ -357,34 +362,23 @@ if(DTESSL_BUILD_TESTS)
                    -DCLI=$<TARGET_FILE:dtessl_cli>
                    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/procedure_replay.dtessl
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/repl_procedure_smoke.cmake)
-  add_test(NAME dtessl.solver_safety_counterexample
-           COMMAND $<TARGET_FILE:dtessl_cli>
-                   verify-claim
-                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/safety_counterexample.dtessl
-                   NoFailure)
-  set_tests_properties(dtessl.solver_safety_counterexample PROPERTIES
-                       WILL_FAIL TRUE)
+  dtessl_verification_test(verify_cli_strict strict)
+  dtessl_verification_test(solver_safety_counterexample finite)
   add_test(NAME dtessl.solver_safety_verified
            COMMAND $<TARGET_FILE:dtessl_cli>
                    verify-claim
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/safety_verified.dtessl
                    NoFailure)
   set_tests_properties(dtessl.solver_safety_verified PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=NoFailure embeddings=2")
-  add_test(NAME dtessl.solver_eventually_counterexample
-           COMMAND $<TARGET_FILE:dtessl_cli>
-                   verify-claim
-                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/eventually_counterexample.dtessl
-                   Completes)
-  set_tests_properties(dtessl.solver_eventually_counterexample PROPERTIES
-                       WILL_FAIL TRUE)
+                       PASS_REGULAR_EXPRESSION "^verified claim=NoFailure embeddings=2")
+  dtessl_verification_test(solver_eventually_counterexample lasso)
   add_test(NAME dtessl.solver_eventually_verified
            COMMAND $<TARGET_FILE:dtessl_cli>
                    verify-claim
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/eventually_verified.dtessl
                    Completes)
   set_tests_properties(dtessl.solver_eventually_verified PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=Completes embeddings=2")
+                       PASS_REGULAR_EXPRESSION "^verified claim=Completes embeddings=2")
   add_test(NAME dtessl.temporal_trace_claims
            COMMAND $<TARGET_FILE:dtessl_cli>
                    claims
@@ -398,7 +392,7 @@ if(DTESSL_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/temporal_procedure.dtessl
                    StartedSinceDone)
   set_tests_properties(dtessl.temporal_procedure_product PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=StartedSinceDone.*product=")
+                       PASS_REGULAR_EXPRESSION "^verified claim=StartedSinceDone.*product=")
   add_test(NAME dtessl.temporal_features
            COMMAND $<TARGET_FILE:dtessl_cli>
                    features
@@ -423,7 +417,7 @@ if(DTESSL_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/recursive_embedding.dtessl
                    Safe)
   set_tests_properties(dtessl.recursive_embedding_claim PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=Safe embeddings=3")
+                       PASS_REGULAR_EXPRESSION "^verified claim=Safe embeddings=3")
   add_test(NAME dtessl.recursive_relation_features
            COMMAND $<TARGET_FILE:dtessl_cli>
                    features
@@ -442,7 +436,7 @@ if(DTESSL_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/state_case_finite.dtessl
                    RetryBound)
   set_tests_properties(dtessl.state_case_finite_solver PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=RetryBound embeddings=9")
+                       PASS_REGULAR_EXPRESSION "^verified claim=RetryBound embeddings=9")
   add_test(NAME dtessl.occurrence_capture_check
            COMMAND $<TARGET_FILE:dtessl_cli>
                    check
@@ -481,13 +475,6 @@ if(DTESSL_BUILD_TESTS)
                    NoSwap
                    --profile=single-transition)
   set_tests_properties(dtessl.concurrent_swap_singleton_verified PROPERTIES
-                       PASS_REGULAR_EXPRESSION "verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
-  add_test(NAME dtessl.concurrent_swap_atomic_bag_counterexample
-           COMMAND $<TARGET_FILE:dtessl_cli>
-                   verify-claim
-                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/concurrent_swap_hazard.dtessl
-                   NoSwap
-                   --profile=atomic-transition-bag)
-  set_tests_properties(dtessl.concurrent_swap_atomic_bag_counterexample PROPERTIES
-                       WILL_FAIL TRUE)
+                       PASS_REGULAR_EXPRESSION "^verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
+  dtessl_verification_test(concurrent_swap_atomic_bag_counterexample concurrent)
 endif()

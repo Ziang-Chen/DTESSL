@@ -1333,7 +1333,8 @@ std::optional<std::vector<Value>> generate_static_constraint_domain(
     }
     return result;
   }
-  if (type.specific_trait == "bool") {
+  // Both bool and typetrait<bool> are finite. Explicit subsets above win.
+  if (type.kind == DataType::Kind::Bool) {
     return std::vector<Value>{Value(false), Value(true)};
   }
   if (const auto bounds = integer_trait_bounds(type.specific_trait)) {
@@ -8653,6 +8654,7 @@ Program parse(std::string_view source) {
   Parser parser(lex(source));
   auto implementation = parser.program();
   verify_program(*implementation);
+  implementation->source_digest = internal::source_digest(source);
   FunctionScope function_scope(implementation->functions, &implementation->relations,
                                &implementation->types);
 

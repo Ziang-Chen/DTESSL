@@ -100,10 +100,17 @@ bool check(SolverEncoding encoding) {
       const auto limited = g.goal(0) ? Status::Verified
           : (!g.live(0) || g.edge(0, 0)) ? Status::Counterexample
                                         : Status::BoundedVerified;
-      expect(0, "always", Solver(program, encoding).verify_claim("A").status,
+      const auto safety = Solver(program, encoding).verify_claim("A");
+      const auto within = Solver(program, encoding).verify_claim("W");
+      for (const auto* result : {&safety, &full, &within, &cold, &warm}) {
+        if (result->status == Status::Counterexample) {
+          (void)validate_counterexample(program, *result, encoding);
+        }
+      }
+      expect(0, "always", safety.status,
              verdict(g.always_clear(0, 2)));
       expect(1, "eventually", full.status, verdict(g.all_reach(0, 3)));
-      expect(2, "within", Solver(program, encoding).verify_claim("W").status,
+      expect(2, "within", within.status,
              verdict(g.all_reach(0, 2)));
       expect(3, "cold", cold.status, limited);
       expect(4, "warm", warm.status, limited);

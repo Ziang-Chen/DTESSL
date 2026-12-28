@@ -208,3 +208,82 @@ When candidate multiset combinations at an Embedding exceed
 never `verified`. Every counterexample frame records the full round
 `OccurrenceInput` batch and can be independently replayed and checked against
 the production `Engine` via `replay_counterexample`.
+
+## Counterexample validation and coverage (v0.4.12)
+
+`ClaimSolveResult` records the exact input source SHA-256, DTESSL version,
+requested `SolverLimits`, effective profile and batch size, coverage, violated
+property, witness kind and optional zero-based loop entry. A comment or line
+ending change produces a different source digest. This identifies the exact
+input, without claiming semantic equivalence across edits.
+
+For results supplied by another component, call the overload with a trusted
+query, for example:
+
+```cpp
+dtessl::SolverLimits limits;
+limits.profile = dtessl::SolverExplorationProfile::AtomicTransitionBag;
+const auto result = dtessl::Solver(program).verify_claim("NoSwap", limits);
+if (result.status == dtessl::ClaimSolveStatus::Counterexample) {
+  const auto trace = dtessl::validate_counterexample(
+      program, "NoSwap", limits, result, dtessl::SolverEncoding::ReferenceStrings);
+}
+```
+
+The overload taking only a Program and result, and the existing
+`replay_counterexample`, use the result's own Claim and limits. All three
+return a `TraceResult` or throw `dtessl::Error`. The validator starts from
+the declared entry, uses a fresh Engine and fresh monitors, checks the input
+alphabet, occurrence batches, routes, embeddings, digests and deltas, and
+checks the specific Claim or transition `.ensure` identified by the witness.
+It never consumes the Solver graph or calls `verify_claim`. It shares the
+production round reducer, monitor compiler and input generation rules with
+the explorer. Independent small-graph path tests check the shared semantics.
+
+| Kind | Required evidence |
+| --- | --- |
+| `finite` | The first violation is at the final frame. A zero-step witness requires a violation at the initial state. |
+| `deadlock` | The obligation is pending and fresh enumeration of the terminal state completes with no legal round. Truncation cannot certify deadlock. |
+| `lasso` | A nonempty cycle closes on the same exact Embedding, monitor and active obligation history. The reported liveness property remains pending at every loop position. |
+
+Validation checks the witness for the supplied query. It does not certify
+search statistics, shortest paths or positive verdicts. Search depth bounds
+the expansion of discovered nodes. A lasso may traverse several already
+discovered nodes after the prefix.
+
+### CLI contract
+
+```sh
+dtessl verify-claim examples/claims/concurrent_swap_hazard.dtessl NoSwap \
+  --profile=atomic-transition-bag --max-batch=2 --max-round-candidates=4096 \
+  --require-verified --json
+```
+
+The CLI validates every counterexample before printing it. Normal text
+remains the default. `--json` emits a single `dtessl.verify.v1` document,
+also readable as YAML 1.2. Its `scope` contains effective bounds, `explored`
+contains graph statistics and `coverage` reports the following:
+
+- `input_domain_complete` records whether attempted expansions had enumerable
+  input domains. `candidate_enumeration_complete` additionally requires
+  complete candidate enumeration without dispatch errors. Both start false
+  until an expansion is attempted. They describe the expansions performed,
+  including on early exit after a violation.
+- `depth_limited`, `embedding_limited` (base or product storage) and
+  `candidate_limited` identify cutoffs. `truncated` is their disjunction.
+  Only the verdict `verified` establishes the property within its scope.
+- `witness` is null unless a counterexample was validated. Its frames include
+  canonical input value text per field, occurrence identity and route names.
+  Use the C++ result for full typed values and deltas. The JSON report is
+  intended for automation and diagnosis.
+
+| Verdict | Default exit | With `--require-verified` |
+| --- | ---: | ---: |
+| verified | 0 | 0 |
+| counterexample | 3 | 3 |
+| bounded-verified | 0 | 4 |
+| inconclusive | 0 | 5 |
+
+Invalid options, invalid models and witness validation errors use the CLI
+error path (exit 1, diagnostic on stderr). A failing process alone does not
+establish a counterexample.

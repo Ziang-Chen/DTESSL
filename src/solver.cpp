@@ -1,4 +1,5 @@
 #include "internal_ast.hpp"
+#include "dtessl/version.hpp"
 
 // High-performance semantic search layer. The Solver owns transition expansion
 // and Claim counterexample search; runtime.cpp owns execution, procedure
@@ -44,6 +45,9 @@ std::string round_transition_summary(std::span<const std::string> transitions) {
 }
 
 std::size_t resolve_effective_batch_size(const SolverLimits& limits) {
+  if (solver_exploration_profile_name(limits.profile) == "unknown") {
+    throw Error("unknown Solver exploration profile");
+  }
   const bool bag_profile =
       limits.profile == SolverExplorationProfile::AtomicTransitionBag ||
       limits.profile == SolverExplorationProfile::AtomicEventBag;
@@ -153,13 +157,16 @@ struct CachedOutgoingEdge {
   EmbeddingDelta delta;
 };
 
-struct CachedEmbeddingExpansion {
-  bool expanded{false};
-  // An admitted edge may have been discarded for lack of storage.
-  bool admitted_any{false};
+struct EnumerationStatus {
   bool parameterized_inputs{false};
   bool candidate_limited{false};
   std::optional<std::string> fatal_error;
+};
+
+struct CachedEmbeddingExpansion : EnumerationStatus {
+  bool expanded{false};
+  // An admitted edge may have been discarded for lack of storage.
+  bool admitted_any{false};
   std::vector<CachedOutgoingEdge> edges;
 };
 
@@ -190,6 +197,43 @@ struct TransitionObligationSpec {
   PropertyUse use;
   ClaimMonitorSpec monitor;
 };
+
+std::optional<std::vector<TransitionObligationSpec>> compile_obligations(
+    const Program::Impl& program) {
+  std::vector<TransitionObligationSpec> obligation_specs;
+  const auto add_obligation = [&](std::string trigger,
+                                  const TemporalExprPtr& property) {
+    if (!property) return true;
+    const std::optional<ClaimMonitorSpec> compiled_obligation =
+        compile_property_monitor(property);
+    if (!compiled_obligation) return false;
+    const std::string property_name = trigger + ".ensure";
+    obligation_specs.push_back(TransitionObligationSpec{
+        trigger,
+        PropertyUse{property_name, PropertyScope::Transition,
+                    PropertyTrigger::Occurrence, PropertyFailure::Violation},
+        *compiled_obligation});
+    return true;
+  };
+  for (const Transition& transition : program.transitions) {
+    const std::string base =
+        transition.name +
+        (transition.case_name.empty() ? "" : "." + transition.case_name);
+    if (!add_obligation(base, transition.obligation)) {
+      return std::nullopt;
+    }
+    for (const TransitionAlternative& alternative : transition.alternatives) {
+      const std::string path =
+          transition.name +
+          (alternative.name.empty() ? "" : "." + alternative.name);
+      if (!add_obligation(path, alternative.obligation)) {
+        return std::nullopt;
+      }
+    }
+  }
+
+  return obligation_specs;
+}
 
 struct ActiveObligation {
   bool active{false};
@@ -234,7 +278,7 @@ std::vector<ActiveObligation> advance_obligations(
   return current;
 }
 
-bool obligation_has_disposition(
+std::optional<std::size_t> obligation_with_disposition(
     const std::vector<TransitionObligationSpec>& specs,
     const std::vector<ActiveObligation>& obligations,
     PropertyDisposition disposition) {
@@ -243,10 +287,10 @@ bool obligation_has_disposition(
         obligations[index].state.phase == MonitorPhase::Violated &&
         decide_property(specs[index].use, PropertyTruth::Violated).disposition ==
             disposition) {
-      return true;
+      return index;
     }
   }
-  return false;
+  return std::nullopt;
 }
 
 // Strong bounded obligations fail on a real terminal state as well as
@@ -255,15 +299,15 @@ bool requires_witness(MonitorGoal goal) {
   return goal == MonitorGoal::Within || needs_acceptance_cycle(goal);
 }
 
-bool pending_terminal_obligation(
+std::optional<std::size_t> pending_terminal_obligation(
     const std::vector<TransitionObligationSpec>& specs,
     const std::vector<ActiveObligation>& obligations) {
   for (std::size_t index = 0; index < specs.size(); ++index) {
     if (obligations[index].active &&
         obligations[index].state.phase == MonitorPhase::Waiting &&
-        requires_witness(specs[index].monitor.goal)) return true;
+        requires_witness(specs[index].monitor.goal)) return index;
   }
-  return false;
+  return std::nullopt;
 }
 
 Engine make_claim_initial_engine(const Program& program,
@@ -449,18 +493,13 @@ ExpandedRoundStep build_round_step(const ParallelStepResult& round_result,
   return step;
 }
 
-void expand_base_embedding(const Program::Impl& program,
-                           const ClaimDeclaration& claim,
-                           SolverExplorationProfile profile,
-                           std::size_t effective_max_batch_size,
-                           std::size_t max_round_candidates,
-                           BaseGraphCache& base_cache,
-                           std::size_t embedding_index,
-                           std::size_t max_base_embeddings,
-                           bool& embedding_limited) {
-  CachedEmbeddingExpansion expansion;
-  expansion.expanded = true;
-  const Engine base_engine = base_cache.engines.at(embedding_index);
+// Stateless admission over one before-snapshot. A deadlock checker can
+// independently enumerate the terminal state without building a search graph.
+std::vector<ExpandedRoundStep> enumerate_rounds(
+    const Program::Impl& program, const ClaimDeclaration& claim,
+    SolverExplorationProfile profile, std::size_t effective_max_batch_size,
+    std::size_t max_round_candidates, const Engine& base_engine,
+    EnumerationStatus& expansion) {
   const std::uint64_t next_round = base_engine.current_round() + 1U;
   const std::vector<OccurrenceInput> single_candidates =
       generate_single_candidate_inputs(program, claim, base_engine, profile,
@@ -493,8 +532,7 @@ void expand_base_embedding(const Program::Impl& program,
       }
       expansion.fatal_error =
           "transition expansion stopped: " + std::string(error.what());
-      base_cache.expansions.at(embedding_index) = std::move(expansion);
-      return;
+      return {};
     }
   }
 
@@ -547,6 +585,28 @@ void expand_base_embedding(const Program::Impl& program,
     }
   }
 
+  return admitted_rounds;
+}
+
+void expand_base_embedding(const Program::Impl& program,
+                           const ClaimDeclaration& claim,
+                           SolverExplorationProfile profile,
+                           std::size_t effective_max_batch_size,
+                           std::size_t max_round_candidates,
+                           BaseGraphCache& base_cache,
+                           std::size_t embedding_index,
+                           std::size_t max_base_embeddings,
+                           bool& embedding_limited) {
+  CachedEmbeddingExpansion expansion;
+  expansion.expanded = true;
+  const Engine& base_engine = base_cache.engines.at(embedding_index);
+  auto admitted_rounds = enumerate_rounds(program, claim, profile,
+                                         effective_max_batch_size, max_round_candidates,
+                                         base_engine, expansion);
+  if (expansion.fatal_error) {
+    base_cache.expansions.at(embedding_index) = std::move(expansion);
+    return;
+  }
   expansion.admitted_any = !admitted_rounds.empty();
   bool truncated_by_embedding_limit = false;
   for (ExpandedRoundStep& step : admitted_rounds) {
@@ -633,6 +693,9 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
 
   ClaimSolveResult result;
   result.claim = claim->name;
+  result.limits = limits;
+  result.source_digest = program.source_digest;
+  result.solver_version = version;
   result.profile = limits.profile;
   result.effective_max_batch_size = effective_batch_size;
   if (RoundDependencies(program).uses_time(*claim)) {
@@ -663,41 +726,12 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   const PropertyUse claim_use{claim->name, claim_scope,
                               PropertyTrigger::Target,
                               PropertyFailure::Counterexample};
-  std::vector<TransitionObligationSpec> obligation_specs;
-  const auto add_obligation = [&](std::string trigger,
-                                  const TemporalExprPtr& property) {
-    if (!property) return true;
-    const std::optional<ClaimMonitorSpec> compiled_obligation =
-        compile_property_monitor(property);
-    if (!compiled_obligation) return false;
-    const std::string property_name = trigger + ".ensure";
-    obligation_specs.push_back(TransitionObligationSpec{
-        trigger,
-        PropertyUse{property_name, PropertyScope::Transition,
-                    PropertyTrigger::Occurrence, PropertyFailure::Violation},
-        *compiled_obligation});
-    return true;
-  };
-  for (const Transition& transition : program.transitions) {
-    const std::string base =
-        transition.name +
-        (transition.case_name.empty() ? "" : "." + transition.case_name);
-    if (!add_obligation(base, transition.obligation)) {
-      result.status = ClaimSolveStatus::Inconclusive;
-      result.detail = "transition ensure uses unsupported temporal nesting";
-      return result;
-    }
-    for (const TransitionAlternative& alternative : transition.alternatives) {
-      const std::string path =
-          transition.name +
-          (alternative.name.empty() ? "" : "." + alternative.name);
-      if (!add_obligation(path, alternative.obligation)) {
-        result.status = ClaimSolveStatus::Inconclusive;
-        result.detail = "transition ensure uses unsupported temporal nesting";
-        return result;
-      }
-    }
+  const auto compiled_obligations = compile_obligations(program);
+  if (!compiled_obligations) {
+    result.detail = "transition ensure uses unsupported temporal nesting";
+    return result;
   }
+  const auto& obligation_specs = *compiled_obligations;
 
   const int entry_kind =
       claim->target_kind == ClaimDeclaration::TargetKind::Procedure
@@ -797,6 +831,8 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
       throw Error("invalid Claim Property disposition");
     }
     result.status = ClaimSolveStatus::Counterexample;
+    result.witness_kind = CounterexampleKind::Finite;
+    result.violated_property = claim->name;
     result.counterexample = counterexample(0U);
     result.detail = "initial Embedding is rejected by ClaimMonitor";
     update_counts();
@@ -819,9 +855,9 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   }
 
   std::size_t cursor = 0;
-  bool depth_limited = false;
-  bool embedding_limited = false;
-  bool candidate_limited = false;
+  auto& depth_limited = result.coverage.depth_limited;
+  auto& embedding_limited = result.coverage.embedding_limited;
+  auto& candidate_limited = result.coverage.candidate_limited;
   bool parameterized_inputs = false;
 
   while (cursor < nodes.size()) {
@@ -856,16 +892,18 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
                             embedding_limited);
     }
 
-    const CachedEmbeddingExpansion expansion =
-        base_cache.expansions.at(base_index);
+    const auto& expansion = base_cache.expansions.at(base_index);
+    parameterized_inputs |= expansion.parameterized_inputs;
+    candidate_limited |= expansion.candidate_limited;
+    result.coverage.input_domain_complete = !parameterized_inputs;
+    result.coverage.candidate_enumeration_complete =
+        !candidate_limited && !parameterized_inputs && !expansion.fatal_error;
     if (expansion.fatal_error) {
       result.status = ClaimSolveStatus::Inconclusive;
       update_counts();
       result.detail = *expansion.fatal_error;
       return result;
     }
-    if (expansion.parameterized_inputs) parameterized_inputs = true;
-    if (expansion.candidate_limited) candidate_limited = true;
 
     for (const CachedOutgoingEdge& edge : expansion.edges) {
       if (!reachable_embeddings.contains(edge.target_embedding) &&
@@ -906,11 +944,14 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
             nodes.back().monitor.phase == MonitorPhase::Violated &&
             decide_property(claim_use, PropertyTruth::Violated).disposition ==
                 PropertyDisposition::Counterexample;
-        const bool ensure_violation = obligation_has_disposition(
+        const auto ensure_violation = obligation_with_disposition(
             obligation_specs, nodes.back().obligations,
             PropertyDisposition::RecordViolation);
         if (claim_counterexample || ensure_violation) {
           result.status = ClaimSolveStatus::Counterexample;
+          result.witness_kind = CounterexampleKind::Finite;
+          result.violated_property = claim_counterexample
+              ? claim->name : obligation_specs[*ensure_violation].use.name;
           result.counterexample = counterexample(successor_index);
           result.max_depth_reached = nodes.back().depth;
           result.detail =
@@ -928,11 +969,14 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
 
     const bool pending_claim = requires_witness(monitor.goal) &&
         nodes[cursor].monitor.phase == MonitorPhase::Waiting;
-    const bool pending_ensure = pending_terminal_obligation(
+    const auto pending_ensure = pending_terminal_obligation(
         obligation_specs, nodes[cursor].obligations);
     if ((pending_claim || pending_ensure) && !expansion.admitted_any &&
         !expansion.parameterized_inputs && !expansion.candidate_limited) {
       result.status = ClaimSolveStatus::Counterexample;
+      result.witness_kind = CounterexampleKind::Deadlock;
+      result.violated_property = pending_claim
+          ? claim->name : obligation_specs[*pending_ensure].use.name;
       result.counterexample = counterexample(cursor);
       result.detail = "pending temporal obligation reaches a deadlock";
       update_counts();
@@ -986,6 +1030,8 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
             stack.emplace_back(edge.target, 0U);
           } else if (color[edge.target] == 1U) {
             cycle = true;
+            result.violated_property = condition == 0U
+                ? claim->name : obligation_specs[condition - 1U].use.name;
             const auto begin = std::find_if(
                 stack.begin(), stack.end(), [&](const auto& frame) {
                   return frame.first == edge.target;
@@ -1001,7 +1047,9 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
     }
     if (cycle) {
       result.status = ClaimSolveStatus::Counterexample;
+      result.witness_kind = CounterexampleKind::Lasso;
       result.counterexample = counterexample(cycle_nodes.front());
+      result.loop_start = result.counterexample.size() - 1U;
       for (std::size_t index = 1U; index < cycle_nodes.size(); ++index) {
         const EmbeddingRecord& embedding =
             base_cache.embeddings.at(nodes[cycle_nodes[index]].embedding);
@@ -1040,63 +1088,175 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   return result;
 }
 
-TraceResult replay_counterexample(const Program& program,
-                                  const ClaimSolveResult& solved,
-                                  SolverEncoding encoding) {
-  if (program.empty()) {
-    throw Error("cannot replay a counterexample without a Program");
+std::string_view counterexample_kind_name(CounterexampleKind kind) noexcept {
+  switch (kind) {
+    case CounterexampleKind::None: return "none";
+    case CounterexampleKind::Finite: return "finite";
+    case CounterexampleKind::Deadlock: return "deadlock";
+    case CounterexampleKind::Lasso: return "lasso";
   }
-  if (solved.status != ClaimSolveStatus::Counterexample ||
+  return "unknown";
+}
+
+TraceResult validate_counterexample(const Program& program,
+                                    std::string_view expected_claim,
+                                    const SolverLimits& expected_limits,
+                                    const ClaimSolveResult& solved,
+                                    SolverEncoding encoding) {
+  if (program.empty() || solved.status != ClaimSolveStatus::Counterexample ||
       solved.counterexample.empty()) {
-    throw Error("ClaimSolveResult does not contain a counterexample trace");
+    throw Error("counterexample validation requires a Program and witness");
   }
-  const Program::Impl& impl = *program.implementation();
+  const auto& impl = *program.implementation();
+  const auto batch_limit = resolve_effective_batch_size(expected_limits);
+  if (solved.source_digest != impl.source_digest || solved.solver_version != version ||
+      solved.claim != expected_claim || solved.limits != expected_limits ||
+      solved.profile != expected_limits.profile ||
+      solved.effective_max_batch_size != batch_limit ||
+      !expected_limits.max_embeddings || !expected_limits.max_depth ||
+      !expected_limits.max_round_candidates) {
+    throw Error("counterexample does not match the source, version or query");
+  }
   const auto claim = std::find_if(
       impl.claims.begin(), impl.claims.end(),
-      [&](const ClaimDeclaration& item) { return item.name == solved.claim; });
-  if (claim == impl.claims.end()) {
-    throw Error("counterexample references unknown Claim '" + solved.claim + "'");
+      [&](const ClaimDeclaration& item) { return item.name == expected_claim; });
+  if (claim == impl.claims.end() || RoundDependencies(impl).uses_time(*claim)) {
+    throw Error("unknown or time-dependent counterexample Claim");
   }
+  const auto& frames = solved.counterexample;
+  const bool lasso = solved.witness_kind == CounterexampleKind::Lasso;
+  if (lasso != solved.loop_start.has_value() ||
+      (lasso && *solved.loop_start >= frames.size() - 1U) ||
+      (!lasso && frames.size() - 1U > expected_limits.max_depth) ||
+      (claim->target_kind == ClaimDeclaration::TargetKind::State &&
+       (frames.size() != 1U || solved.witness_kind != CounterexampleKind::Finite))) {
+    throw Error("invalid counterexample scope or loop boundary");
+  }
+
+  FunctionScope scope(impl.functions, &impl.relations, &impl.types);
+  const auto monitor = compile_claim_monitor(*claim);
+  const auto specs = compile_obligations(impl);
+  if (!monitor || !specs) throw Error("unsupported counterexample property");
   Engine engine = make_claim_initial_engine(program, impl, *claim, encoding);
   const Embedding initial = embedding_of(engine);
-  if (initial != solved.counterexample.front().embedding ||
-      embedding_digest(initial) !=
-          solved.counterexample.front().embedding_digest) {
-    throw Error("counterexample initial Embedding disagrees with fresh Engine");
+  const auto& root = frames.front();
+  if (root.depth != 0 || !root.inputs.empty() || !root.transitions.empty() ||
+      !root.transition.empty() || !root.delta.empty() || root.embedding != initial ||
+      root.embedding_digest != embedding_digest(initial)) {
+    throw Error("counterexample does not start at the initial Embedding");
   }
+
+  // Reconstruct the property product along the supplied path only. Neither
+  // the discovery graph nor search statistics or free-form detail are trusted.
+  ClaimMonitorState empty;
+  empty.since_values.resize(monitor->since_slots.size());
+  auto state = advance_monitor(*monitor, empty, engine);
+  std::vector<ActiveObligation> obligations(specs->size());
+  const auto property_active = [&](bool cycle) {
+    const auto pending = [cycle](MonitorGoal goal, const ClaimMonitorState& item) {
+      return item.phase == MonitorPhase::Waiting &&
+             (cycle ? needs_acceptance_cycle(goal) : requires_witness(goal));
+    };
+    if (solved.violated_property == claim->name) return pending(monitor->goal, state);
+    for (std::size_t i = 0; i < specs->size(); ++i) {
+      if (solved.violated_property == specs->at(i).use.name &&
+          obligations[i].active &&
+          pending(specs->at(i).monitor.goal, obligations[i].state)) return true;
+    }
+    return false;
+  };
+  bool incomplete_domain = false;
+  const auto alphabet = generate_single_candidate_inputs(
+      impl, *claim, engine, solved.profile, incomplete_domain);
   TraceResult replayed;
-  replayed.rounds.reserve(solved.counterexample.size() - 1U);
-  for (std::size_t index = 1U; index < solved.counterexample.size(); ++index) {
-    const CounterexampleFrame& frame = solved.counterexample[index];
-    if (frame.inputs.empty()) {
-      throw Error("counterexample frame at depth " +
-                  std::to_string(frame.depth) + " has no OccurrenceInput batch");
+  replayed.rounds.reserve(frames.size() - 1U);
+  std::string loop_key;
+  bool finite_violation = false;
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    const auto& frame = frames[i];
+    if (i > 0) {
+      if (frame.depth != i || frame.inputs.empty() || frame.inputs.size() > batch_limit) {
+        throw Error("invalid counterexample depth or batch size");
+      }
+      for (const auto& input : frame.inputs) {
+        if (std::find(alphabet.begin(), alphabet.end(), input) == alphabet.end()) {
+          throw Error("counterexample input outside the selected alphabet");
+        }
+      }
+      const auto before = embedding_of(engine);
+      auto round = engine.step_occurrences_at(frame.inputs, i);
+      const auto after = embedding_of(engine);
+      if (after != frame.embedding || embedding_digest(after) != frame.embedding_digest ||
+          diff_embedding(before, after) != frame.delta ||
+          round.transitions.size() != frame.inputs.size()) {
+        throw Error("counterexample replay diverged at depth " + std::to_string(i));
+      }
+      std::vector<std::string> paths;
+      for (const auto& step : round.transitions) {
+        if (step.input != frame.inputs[paths.size()]) {
+          throw Error("counterexample input changed on replay");
+        }
+        paths.push_back(step.transition);
+      }
+      if (paths != frame.transitions || round_transition_summary(paths) != frame.transition) {
+        throw Error("counterexample route mismatch at depth " + std::to_string(i));
+      }
+      state = advance_monitor_round(*monitor, state, engine, paths);
+      obligations = advance_obligations(*specs, obligations, engine, paths);
+      replayed.rounds.push_back(std::move(round));
     }
-    const Embedding before = embedding_of(engine);
-    ParallelStepResult round =
-        engine.step_occurrences_at(frame.inputs, static_cast<std::uint64_t>(index));
-    const Embedding after = embedding_of(engine);
-    if (after != frame.embedding ||
-        embedding_digest(after) != frame.embedding_digest ||
-        diff_embedding(before, after) != frame.delta) {
-      throw Error("counterexample replay diverged at depth " +
-                  std::to_string(frame.depth));
+    const auto failed = obligation_with_disposition(
+        *specs, obligations, PropertyDisposition::RecordViolation);
+    if (state.phase == MonitorPhase::Violated || failed) {
+      const auto& property = state.phase == MonitorPhase::Violated
+                                 ? claim->name : specs->at(*failed).use.name;
+      if (i + 1U != frames.size() || solved.violated_property != property ||
+          solved.witness_kind != CounterexampleKind::Finite) {
+        throw Error("counterexample misidentifies the first violation");
+      }
+      finite_violation = true;
     }
-    std::vector<std::string> actual_paths;
-    actual_paths.reserve(round.transitions.size());
-    for (const StepResult& step : round.transitions) {
-      actual_paths.push_back(step.transition);
+    if (lasso && i >= *solved.loop_start) {
+      if (!property_active(true)) throw Error("loop does not postpone the property");
+      if (i == *solved.loop_start) loop_key = monitor_key(state) + obligation_key(obligations);
     }
-    if (actual_paths != frame.transitions ||
-        round_transition_summary(actual_paths) != frame.transition) {
-      throw Error("counterexample replay derived a different route at depth " +
-                  std::to_string(frame.depth));
+  }
+
+  if (lasso) {
+    if (frames[*solved.loop_start].embedding != frames.back().embedding ||
+        loop_key != monitor_key(state) + obligation_key(obligations)) {
+      throw Error("counterexample does not close the full product loop");
     }
-    replayed.rounds.push_back(std::move(round));
+  } else if (solved.witness_kind == CounterexampleKind::Deadlock) {
+    if (incomplete_domain || !property_active(false)) {
+      throw Error("deadlock needs an enumerable alphabet and a pending obligation");
+    }
+    EnumerationStatus status;
+    const auto successors = enumerate_rounds(impl, *claim, solved.profile, batch_limit,
+                                             expected_limits.max_round_candidates,
+                                             engine, status);
+    if (!successors.empty() || status.fatal_error || status.parameterized_inputs ||
+        status.candidate_limited) {
+      throw Error("counterexample does not establish a terminal state");
+    }
+  } else if (!finite_violation) {
+    throw Error("counterexample has no property violation");
   }
   replayed.final_state_name = engine.current_state();
   replayed.final_state = engine.values();
   return replayed;
+}
+
+TraceResult validate_counterexample(const Program& program,
+                                    const ClaimSolveResult& solved,
+                                    SolverEncoding encoding) {
+  return validate_counterexample(program, solved.claim, solved.limits, solved, encoding);
+}
+
+TraceResult replay_counterexample(const Program& program,
+                                  const ClaimSolveResult& solved,
+                                  SolverEncoding encoding) {
+  return validate_counterexample(program, solved, encoding);
 }
 
 std::string_view claim_solve_status_name(ClaimSolveStatus status) noexcept {

@@ -134,6 +134,8 @@ struct SolverLimits {
   std::size_t max_batch_size{0};
   // Upper bound on multiset round candidates probed per base Embedding.
   std::size_t max_round_candidates{4096};
+
+  friend bool operator==(const SolverLimits&, const SolverLimits&) = default;
 };
 
 enum class ClaimSolveStatus {
@@ -151,6 +153,22 @@ struct CounterexampleFrame {
   std::vector<OccurrenceInput> inputs;
   EmbeddingDelta delta;
   Embedding embedding;
+};
+
+enum class CounterexampleKind { None, Finite, Deadlock, Lasso };
+
+struct SolverCoverage {
+  // Completeness of the alphabet and candidate enumeration for expansions
+  // actually attempted. Neither field on its own establishes graph closure.
+  bool input_domain_complete{false};
+  bool candidate_enumeration_complete{false};
+  bool depth_limited{false};
+  bool embedding_limited{false};
+  bool candidate_limited{false};
+
+  [[nodiscard]] bool truncated() const noexcept {
+    return depth_limited || embedding_limited || candidate_limited;
+  }
 };
 
 struct ClaimSolveResult {
@@ -172,6 +190,15 @@ struct ClaimSolveResult {
   std::size_t max_depth_reached{0};
   std::vector<CounterexampleFrame> counterexample;
   std::string detail;
+  SolverLimits limits;
+  SolverCoverage coverage;
+  std::string source_digest;
+  std::string solver_version;
+  CounterexampleKind witness_kind{CounterexampleKind::None};
+  // Either the Claim name or the triggered route's .ensure property.
+  std::string violated_property;
+  // Index of the first frame on the loop. The last frame closes the loop.
+  std::optional<std::size_t> loop_start;
 };
 
 // High-performance semantic layer between the typed frontend and execution or
@@ -199,9 +226,20 @@ class Solver {
     ClaimSolveStatus status) noexcept;
 [[nodiscard]] std::string_view solver_exploration_profile_name(
     SolverExplorationProfile profile) noexcept;
-// Replays a Counterexample result through the production Engine round reducer
-// (including open-event competition and simultaneous atomic-bag rounds) and
-// verifies every frame's Embedding digest, delta and selected paths.
+[[nodiscard]] std::string_view counterexample_kind_name(CounterexampleKind kind) noexcept;
+
+// Bind untrusted results to an independently supplied query. A fresh Engine
+// replays the witness and fresh monitors must establish the named violation.
+// Throws Error on any discrepancy. No Solver graph or cached verdict is used.
+[[nodiscard]] TraceResult validate_counterexample(
+    const Program& program, std::string_view expected_claim,
+    const SolverLimits& expected_limits, const ClaimSolveResult& result,
+    SolverEncoding encoding = SolverEncoding::DenseIds);
+// Convenience overload for callers who trust the result's query identity.
+[[nodiscard]] TraceResult validate_counterexample(
+    const Program& program, const ClaimSolveResult& result,
+    SolverEncoding encoding = SolverEncoding::DenseIds);
+// Existing replay callers receive the same semantic checks.
 [[nodiscard]] TraceResult replay_counterexample(
     const Program& program, const ClaimSolveResult& result,
     SolverEncoding encoding = SolverEncoding::DenseIds);
