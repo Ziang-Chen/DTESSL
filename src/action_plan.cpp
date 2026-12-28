@@ -1,4 +1,8 @@
-#include "evaluation.hpp"
+#include "program_ast.hpp"
+#include "environment.hpp"
+
+#include <algorithm>
+#include <unordered_set>
 
 namespace dtessl::internal {
 

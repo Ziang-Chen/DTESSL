@@ -1,5 +1,7 @@
 #include "parser.hpp"
 
+#include <functional>
+
 namespace dtessl::internal {
 
 StateSchema Parser::state() {
@@ -43,7 +45,7 @@ StateSchema Parser::state() {
     field.type = type();
     expect("=");
     field.initial = initial_value(field.type);
-    if (!static_type_constraint_accepts(field.initial, field.type, program_.types)) {
+    if (!static_type_constraint_accepts(field.initial, field.type, types_)) {
       fail(field_start, "initial value is outside the declared finite domain");
     }
     if (match("merge")) {
@@ -78,7 +80,7 @@ StateSchema Parser::state() {
     }
     expect(")");
     if (expression_tokens.empty()) fail(invariant_start, "recursive invariant is empty");
-    return parse_expression(std::move(expression_tokens), program_.types);
+    return parse_expression(std::move(expression_tokens), types_);
   };
 
   std::size_t anonymous_case_index = 0U;

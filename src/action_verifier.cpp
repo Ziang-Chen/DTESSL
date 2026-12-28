@@ -1,5 +1,8 @@
 #include "verification.hpp"
 
+#include <functional>
+#include <unordered_set>
+
 namespace dtessl::internal {
 
 namespace {

@@ -1,4 +1,6 @@
-#include "internal_ast.hpp"
+#include "trace_semantics.hpp"
+
+#include <algorithm>
 
 // Occurrence-owned capture semantics. State, transition and procedure filters
 // are seed relations; procedure membership is never an ownership boundary for

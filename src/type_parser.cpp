@@ -1,6 +1,8 @@
 #include "type_parser.hpp"
 
+#include <algorithm>
 #include <charconv>
+#include <unordered_set>
 
 namespace dtessl::internal {
 

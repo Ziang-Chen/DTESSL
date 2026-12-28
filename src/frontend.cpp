@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "internal_ast.hpp"
 
 namespace dtessl {
 

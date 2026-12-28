@@ -1,4 +1,8 @@
 #include "evaluation.hpp"
+#include "value_order.hpp"
+
+#include <algorithm>
+#include <limits>
 
 namespace dtessl::internal {
 

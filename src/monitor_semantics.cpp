@@ -1,4 +1,7 @@
-#include "internal_ast.hpp"
+#include "trace_semantics.hpp"
+#include "program_ast.hpp"
+
+#include <span>
 
 // Claim formula normalization and incremental monitor semantics.
 

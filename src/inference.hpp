@@ -1,9 +1,17 @@
 #pragma once
 
-#include "internal_ast.hpp"
+#include "environment.hpp"
 #include "relation_builtins.hpp"
 
 namespace dtessl::internal {
+
+DataType infer_type(const ExprPtr& expr, const TypeEnvironment& state,
+                    const TypeEnvironment& event, const TypeEnvironment& locals,
+                    const TypeRegistry& types);
+TypeEnvironment lexical_context_types(const TypeEnvironment& state, std::string_view context,
+                                      std::size_t line, std::size_t column);
+void verify_temporal_expression(const TemporalExprPtr& expression, const TypeEnvironment& state,
+                                const TypeRegistry& types);
 
 // All references live for one recursive inference call. Only binders create
 // a new local environment. Siblings always see the enclosing scope.

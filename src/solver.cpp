@@ -1,7 +1,11 @@
 #include "internal_ast.hpp"
+#include "trace_semantics.hpp"
 #include "dtessl/solver.hpp"
 #include "dtessl/scratch_pool.hpp"
 #include "dtessl/version.hpp"
+
+#include <algorithm>
+#include <span>
 
 // High-performance semantic search layer. The Solver owns transition expansion
 // and Claim counterexample search; runtime.cpp owns execution, procedure

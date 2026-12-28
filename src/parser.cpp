@@ -1,6 +1,10 @@
 #include "parser.hpp"
+#include "internal_ast.hpp"
 
 namespace dtessl::internal {
+
+Parser::Parser(std::vector<Token> tokens, Program::Impl& program)
+    : TypeParser(std::move(tokens), program.types), program_(program) {}
 
 std::vector<Token> Parser::take_block_tokens() {
   newline();
@@ -50,23 +54,23 @@ std::vector<Token> Parser::parenthesized_tokens(const Token& key, const char* de
 }
 
 ExprPtr Parser::line_expression() {
-  return parse_expression(take_line_tokens("expected end of line"), program_.types);
+  return parse_expression(take_line_tokens("expected end of line"), types_);
 }
 
 TemporalExprPtr Parser::line_temporal_expression() {
-  return parse_temporal(take_line_tokens("expected end of temporal expression"), program_.types);
+  return parse_temporal(take_line_tokens("expected end of temporal expression"), types_);
 }
 
 TemporalExprPtr Parser::block_temporal_expression() {
-  return parse_temporal(take_block_tokens(), program_.types);
+  return parse_temporal(take_block_tokens(), types_);
 }
 
 ExprPtr Parser::block_expression() {
-  return parse_expression(take_block_tokens(), program_.types);
+  return parse_expression(take_block_tokens(), types_);
 }
 
 std::shared_ptr<ActionExpr> Parser::block_action() {
-  return parse_action(take_block_tokens(), program_.types);
+  return parse_action(take_block_tokens(), types_);
 }
 
 Parser::DeclarationExtensions Parser::declaration_extensions(
@@ -116,7 +120,7 @@ Parser::DeclarationExtensions Parser::declaration_extensions(
       if (expression_tokens.empty()) {
         fail(key_token, "optimized_score needs an expression");
       }
-      result.optimized_score = parse_expression(std::move(expression_tokens), program_.types);
+      result.optimized_score = parse_expression(std::move(expression_tokens), types_);
       continue;
     }
     fail(key_token, "unknown declaration extension '" + key + "'");

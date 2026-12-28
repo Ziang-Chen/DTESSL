@@ -1,6 +1,9 @@
 #include "verification.hpp"
 
+#include <algorithm>
+#include <functional>
 #include <iterator>
+#include <unordered_set>
 
 namespace dtessl::internal {
 

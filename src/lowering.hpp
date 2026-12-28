@@ -1,6 +1,6 @@
 #pragma once
 
-#include "internal_ast.hpp"
+#include "program_ast.hpp"
 
 namespace dtessl::internal {
 

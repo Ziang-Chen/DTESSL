@@ -1,5 +1,6 @@
 #include "inference.hpp"
-#include "verification.hpp"
+
+#include <algorithm>
 #include <charconv>
 
 namespace dtessl::internal {

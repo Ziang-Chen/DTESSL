@@ -1,4 +1,7 @@
 #include "parser.hpp"
+#include "internal_ast.hpp"
+
+#include <algorithm>
 #include <charconv>
 
 namespace dtessl::internal {

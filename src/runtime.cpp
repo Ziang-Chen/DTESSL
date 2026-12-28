@@ -1,4 +1,9 @@
 #include "internal_ast.hpp"
+#include "value_order.hpp"
+#include "trace_semantics.hpp"
+
+#include <algorithm>
+#include <limits>
 
 // Execution translation unit. All Engine/RuntimeContext round, dispatch, replay
 // and capture behavior lives here.

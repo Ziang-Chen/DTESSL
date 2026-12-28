@@ -1,8 +1,26 @@
 #pragma once
 
-#include "internal_ast.hpp"
+#include "environment.hpp"
+
+#include <functional>
 
 namespace dtessl::internal {
+
+// A visitor that returns true stops enumeration, including nested generators.
+using CollectionVisitor = std::function<bool(const Value&)>;
+
+bool relation_contains_row(const ValueRelation& relation,
+                           const ValueTuple& row);
+bool relation_membership(const RelationDeclaration& declaration,
+                         const Value& subject, Environment& environment);
+bool visit_comprehension(const ExprPtr& expression, Environment& environment,
+                         const CollectionVisitor& visitor, std::size_t& work);
+Value materialize_relation(const RelationDeclaration& declaration,
+                           Environment& environment);
+bool visit_collection_expression(const ExprPtr& expression,
+                                 Environment& environment,
+                                 const CollectionVisitor& visitor,
+                                 std::size_t& work);
 
 // Restore a binding before its caller resumes, including lazy generators,
 // early returns and exceptions. A nested binding never removes a saved slot.

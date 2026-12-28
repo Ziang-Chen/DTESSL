@@ -1,5 +1,9 @@
-#include "parser.hpp"
+#include "expression_parser.hpp"
+#include "type_parser.hpp"
+
+#include <algorithm>
 #include <charconv>
+#include <unordered_set>
 
 namespace dtessl::internal {
 
@@ -203,11 +207,8 @@ class FlatParser : private TypeParser {
       // this parser arm keeps old artifacts readable without leaving an
       // ambiguity in the new relation-filter grammar.
       if (match(",")) {
-        auto tuple = std::make_shared<Expr>();
-        tuple->kind = Expr::Kind::Construct;
+        auto tuple = make_expr(Expr::Kind::Construct, first->line, first->column);
         tuple->text = "tuple";
-        tuple->line = first->line;
-        tuple->column = first->column;
         tuple->children.push_back(std::move(first));
         do tuple->children.push_back(parse_implication()); while (match(","));
         expect(")");
@@ -218,11 +219,8 @@ class FlatParser : private TypeParser {
     }
     if (match("<")) {
       const Token start = tokens_.at(cursor_ - 1U);
-      auto tuple = std::make_shared<Expr>();
-      tuple->kind = Expr::Kind::Construct;
+      auto tuple = make_expr(Expr::Kind::Construct, start.line, start.column);
       tuple->text = "tuple";
-      tuple->line = start.line;
-      tuple->column = start.column;
       if (match(">")) fail(start, "tuple literal cannot be empty");
       ++tuple_literal_depth_;
       do tuple->children.push_back(parse_implication()); while (match(","));
@@ -233,11 +231,8 @@ class FlatParser : private TypeParser {
     if (match("{")) {
       const Token start = tokens_.at(cursor_ - 1U);
       const auto branch = [&](ExprPtr projection) {
-        auto item = std::make_shared<Expr>();
-        item->kind = Expr::Kind::Comprehension;
+        auto item = make_expr(Expr::Kind::Comprehension, start.line, start.column);
         item->text = "set";
-        item->line = start.line;
-        item->column = start.column;
         item->left = std::move(projection);
         return item;
       };
@@ -259,11 +254,8 @@ class FlatParser : private TypeParser {
       branches.push_back(std::move(current));
       expect("}");
       if (branches.size() == 1U) return branches.front();
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Comprehension;
+      auto result = make_expr(Expr::Kind::Comprehension, start.line, start.column);
       result->text = "set_union";
-      result->line = start.line;
-      result->column = start.column;
       result->children = std::move(branches);
       return result;
     }
@@ -276,21 +268,18 @@ class FlatParser : private TypeParser {
       auto domain = parse_add();
       if (!match("where")) expect(":");
       auto predicate = parse_implication();
-      auto result = std::make_shared<Expr>();
-      result->kind = quantifier == "exists" || quantifier == "E"
-                         ? Expr::Kind::Exists
-                         : Expr::Kind::ForAll;
+      const auto kind = quantifier == "exists" || quantifier == "E"
+                            ? Expr::Kind::Exists
+                            : Expr::Kind::ForAll;
+      auto result = make_expr(kind, start.line, start.column);
       result->text = variable;
       result->left = std::move(domain);
       result->right = std::move(predicate);
-      result->line = start.line;
-      result->column = start.column;
       return result;
     }
     if (peek().text == "select") {
       const Token start = take();
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Select;
+      auto result = make_expr(Expr::Kind::Select, start.line, start.column);
       result->text = identifier();
       if (!match("~")) expect("in");
       result->left = parse_add();
@@ -303,16 +292,11 @@ class FlatParser : private TypeParser {
         result->children.push_back(parse_implication());
       } while (match(","));
       expect(")");
-      result->line = start.line;
-      result->column = start.column;
       return result;
     }
     if (peek().text == "match") {
       const Token start = take();
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Match;
-      result->line = start.line;
-      result->column = start.column;
+      auto result = make_expr(Expr::Kind::Match, start.line, start.column);
       if (match("(")) {
         result->left = parse_implication();
         expect(")");
@@ -352,31 +336,25 @@ class FlatParser : private TypeParser {
     if (peek().text == "count") {
       const Token start = take();
       expect("(");
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Count;
+      auto result = make_expr(Expr::Kind::Count, start.line, start.column);
       result->left = parse_implication();
       expect(")");
-      result->line = start.line;
-      result->column = start.column;
       return result;
     }
     if (peek().text == "insert" || peek().text == "erase") {
       const Token start = take();
       const bool inserting = start.text == "insert";
       expect("(");
-      auto result = std::make_shared<Expr>();
-      result->kind = inserting ? Expr::Kind::SetInsert : Expr::Kind::SetErase;
+      const auto kind = inserting ? Expr::Kind::SetInsert : Expr::Kind::SetErase;
+      auto result = make_expr(kind, start.line, start.column);
       result->left = parse_implication();
       expect(",");
       result->right = parse_implication();
       expect(")");
-      result->line = start.line;
-      result->column = start.column;
       return result;
     }
     if (match("[")) {
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::OptionLiteral;
+      auto result = make_expr(Expr::Kind::OptionLiteral);
       if (!match("]")) {
         result->children.push_back(parse_implication());
         expect("]");
@@ -418,11 +396,8 @@ class FlatParser : private TypeParser {
                           : DataType(DataType::Kind::Tuple, std::move(arguments));
     }
     if (path == "relation" && match("{")) {
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Comprehension;
+      auto result = make_expr(Expr::Kind::Comprehension, name.line, name.column);
       result->text = "relation";
-      result->line = name.line;
-      result->column = name.column;
       result->left = parse_implication();
       expect(":");
       result->clauses = comprehension_clauses();
@@ -430,11 +405,8 @@ class FlatParser : private TypeParser {
       return result;
     }
     if (match("{")) {
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::RecordConstruct;
+      auto result = make_expr(Expr::Kind::RecordConstruct, name.line, name.column);
       result->text = std::move(path);
-      result->line = name.line;
-      result->column = name.column;
       if (!match("}")) {
         do {
           result->names.push_back(identifier());
@@ -446,12 +418,9 @@ class FlatParser : private TypeParser {
       return result;
     }
     if (match("(")) {
-      auto result = std::make_shared<Expr>();
-      result->kind = Expr::Kind::Construct;
+      auto result = make_expr(Expr::Kind::Construct, name.line, name.column);
       result->text = std::move(path);
       result->type_argument = std::move(type_argument);
-      result->line = name.line;
-      result->column = name.column;
       const auto named = types_.find(result->text);
       if (named != types_.end() && named->second.kind == TypeDefinition::Kind::Name) {
         result->kind = Expr::Kind::NameConstruct;
@@ -477,11 +446,8 @@ class FlatParser : private TypeParser {
             definition->second.constructors.begin(), definition->second.constructors.end(),
             [&](const VariantConstructor& item) { return item.name == constructor; });
         if (found != definition->second.constructors.end() && !found->payload) {
-          auto result = std::make_shared<Expr>();
-          result->kind = Expr::Kind::Construct;
+          auto result = make_expr(Expr::Kind::Construct, name.line, name.column);
           result->text = std::move(path);
-          result->line = name.line;
-          result->column = name.column;
           return result;
         }
       }

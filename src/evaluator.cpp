@@ -1,6 +1,10 @@
 #include "evaluation.hpp"
+#include "value_order.hpp"
 #include "relation_builtins.hpp"
+
+#include <algorithm>
 #include <charconv>
+#include <limits>
 
 namespace dtessl::internal {
 
@@ -270,47 +274,6 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
     }
   }
   throw Error("invalid expression");
-}
-
-std::map<std::string, Value, std::less<>> initial_values(const State& state) {
-  std::map<std::string, Value, std::less<>> result;
-  for (const Field& field : state.fields) result.emplace(field.name, field.initial);
-  return result;
-}
-
-void verify_invariants(const State& state,
-                       const std::map<std::string, Value, std::less<>>& values,
-                       std::uint64_t round) {
-  Environment environment{values, nullptr, {}, round};
-  for (std::size_t index = 0; index < state.invariants.size(); ++index) {
-    const PropertyDecision decision = evaluate_instant_property(
-        state.invariants[index], environment,
-        PropertyUse{state.name + ".invariant[" + std::to_string(index) + "]",
-                    PropertyScope::State, PropertyTrigger::Successor,
-                    PropertyFailure::Reject});
-    if (decision.disposition == PropertyDisposition::Reject) {
-      throw Error("invariant failed in state '" + state.name + "'");
-    }
-    if (decision.disposition != PropertyDisposition::Admit) {
-      throw Error("invalid state invariant Property disposition");
-    }
-  }
-}
-
-void validate_event(const Transition& transition, const Event& event,
-                    const TypeRegistry& types) {
-  if (event.fields.size() != transition.parameters.size()) {
-    throw Error("event '" + event.name + "' has the wrong number of fields");
-  }
-  for (const Parameter& parameter : transition.parameters) {
-    const auto found = event.fields.find(parameter.name);
-    if (found == event.fields.end()) {
-      throw Error("event '" + event.name + "' is missing field '" + parameter.name + "'");
-    }
-    if (!value_matches_type(found->second, parameter.type, types)) {
-      throw Error("event field '" + parameter.name + "' has the wrong type");
-    }
-  }
 }
 
 }  // namespace dtessl::internal

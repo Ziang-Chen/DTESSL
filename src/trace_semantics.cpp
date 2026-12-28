@@ -1,4 +1,6 @@
-#include "internal_ast.hpp"
+#include "trace_semantics.hpp"
+
+#include <algorithm>
 
 // Finite-trace semantics. Owns trace-position relations and temporal recursion;
 // instantaneous predicates are delegated to semantics.cpp.

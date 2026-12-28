@@ -1,5 +1,7 @@
 #include "parser.hpp"
 
+#include <algorithm>
+
 namespace dtessl::internal {
 
 CompactStateDeclaration Parser::compact_state() {
@@ -61,7 +63,7 @@ CompactTransitionDeclaration Parser::compact_transition() {
           result.from_states.end()) {
         result.from_states.push_back(state);
       }
-      ExprPtr predicate = parse_expression(std::move(tokens), program_.types);
+      ExprPtr predicate = parse_expression(std::move(tokens), types_);
       result.condition = result.from_states.size() == 1U &&
                                  result.condition->kind == Expr::Kind::Literal &&
                                  result.condition->literal->as_bool()
@@ -111,7 +113,7 @@ CompactTransitionDeclaration Parser::compact_transition() {
         value_tokens.push_back(std::move(tokens[local_cursor++]));
       }
       if (value_tokens.empty()) fail(item, "compact update needs a value expression");
-      update.value = parse_expression(std::move(value_tokens), program_.types);
+      update.value = parse_expression(std::move(value_tokens), types_);
       if (std::find(result.to_states.begin(), result.to_states.end(), update.state) ==
           result.to_states.end()) {
         result.to_states.push_back(update.state);
@@ -145,7 +147,7 @@ CompactTransitionDeclaration Parser::compact_transition() {
       expression_tokens.push_back(std::move(token));
     }
     if (expression_tokens.empty()) fail(start, "compact trans when clause is empty");
-    ExprPtr condition = parse_expression(std::move(expression_tokens), program_.types);
+    ExprPtr condition = parse_expression(std::move(expression_tokens), types_);
     result.condition = make_binary("and", std::move(result.condition),
                                    std::move(condition));
   }

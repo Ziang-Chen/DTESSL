@@ -1,9 +1,40 @@
 #include "evaluation.hpp"
+#include "value_order.hpp"
+
+#include <functional>
+#include <mutex>
+#include <span>
 
 // Lazy relation/comprehension semantics. Membership stays predicate-based;
 // enumeration is invoked only by a collection consumer or relation algebra.
 
 namespace dtessl::internal {
+
+struct RelationPlanMemo {
+  struct KeyLess {
+    bool operator()(const std::vector<std::optional<Value>>& left,
+                    const std::vector<std::optional<Value>>& right) const {
+      if (left.size() != right.size()) return left.size() < right.size();
+      for (std::size_t index = 0; index < left.size(); ++index) {
+        if (left[index].has_value() != right[index].has_value()) {
+          return !left[index].has_value();
+        }
+        if (!left[index].has_value()) continue;
+        const int order = canonical_compare(*left[index], *right[index]);
+        if (order != 0) return order < 0;
+      }
+      return false;
+    }
+  };
+
+  static constexpr std::size_t max_entries = 256U;
+  mutable std::mutex mutex;
+  std::map<std::vector<std::optional<Value>>, Value, KeyLess> entries;
+};
+
+void RelationDeclaration::enable_memoization() {
+  memo = std::make_shared<RelationPlanMemo>();
+}
 
 class RelationContextScope {
  public:
@@ -120,7 +151,7 @@ Value materialize_relation(const RelationDeclaration& declaration,
                            Environment& environment) {
   RelationContextScope context_scope(environment, declaration);
   std::vector<std::optional<Value>> cache_key;
-  const bool use_cache = declaration.cacheable && declaration.memo != nullptr;
+  const bool use_cache = declaration.memo != nullptr;
   if (use_cache) {
     Environment state_only{environment.state, nullptr, {}, environment.round,
                            nullptr, environment.lexical_context};
@@ -155,13 +186,11 @@ Value materialize_relation(const RelationDeclaration& declaration,
     throw Error("relation '" + declaration.name +
                 "' is decidable but not enumerable; add finite generators");
   }
-  auto plan = std::make_shared<Expr>();
-  plan->kind = Expr::Kind::Comprehension;
+  auto plan = make_expr(Expr::Kind::Comprehension);
   plan->text = "relation";
   plan->resolved_type = declaration.type;
   plan->clauses = declaration.clauses;
-  auto tuple = std::make_shared<Expr>();
-  tuple->kind = Expr::Kind::Construct;
+  auto tuple = make_expr(Expr::Kind::Construct);
   tuple->text = "tuple";
   for (const Parameter& parameter : declaration.parameters) {
     tuple->children.push_back(make_name(parameter.name));
@@ -178,9 +207,7 @@ Value materialize_relation(const RelationDeclaration& declaration,
     if (generated.contains(parameter.name)) continue;
     const auto values = generate_static_constraint_domain(parameter.type, *active_types);
     if (!values) throw Error("relation parameter has no finite generator");
-    auto literal = std::make_shared<Expr>();
-    literal->kind = Expr::Kind::Literal;
-    literal->literal = Value(ValueSet{*values});
+    auto literal = make_literal(Value(ValueSet{*values}));
     completed.push_back(ComprehensionClause{
         ComprehensionClause::Kind::Generator, parameter.name,
         std::move(literal), 0, 0});

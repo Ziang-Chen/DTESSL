@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal_ast.hpp"
+#include "inference.hpp"
 
 namespace dtessl::internal {
 
@@ -11,14 +12,6 @@ ActionPortRegistry verify_actions(const Program::Impl& program);
 void index_states(Program::Impl& program);
 void verify_routes(Program::Impl& program, const ActionPortRegistry& action_ports);
 void index_routes(Program::Impl& program);
-
-DataType infer_type(const ExprPtr& expr, const TypeEnvironment& state,
-                    const TypeEnvironment& event, const TypeEnvironment& locals,
-                    const TypeRegistry& types);
-TypeEnvironment lexical_context_types(const TypeEnvironment& state, std::string_view context,
-                                      std::size_t line, std::size_t column);
-void verify_temporal_expression(const TemporalExprPtr& expression, const TypeEnvironment& state,
-                                const TypeRegistry& types);
 
 void verify_pure_expression(const Program::Impl& program, const ExprPtr& expr,
                             std::set<std::string, std::less<>>* calls = nullptr);

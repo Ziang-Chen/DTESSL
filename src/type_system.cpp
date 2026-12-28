@@ -1,6 +1,48 @@
-#include "internal_ast.hpp"
+#include "type_model.hpp"
+
+#include <algorithm>
 
 namespace dtessl::internal {
+
+// Keep recursive copies, destruction and structural equality in one translation unit.
+DataType::DataType(const DataType&) = default;
+DataType::DataType(DataType&&) noexcept = default;
+DataType& DataType::operator=(const DataType&) = default;
+DataType& DataType::operator=(DataType&&) noexcept = default;
+DataType::~DataType() = default;
+
+DataType::DataType(Kind value, DataType nested)
+    : kind(value), first(std::make_shared<DataType>(std::move(nested))) {}
+DataType::DataType(Kind value, DataType key, DataType item)
+    : kind(value),
+      first(std::make_shared<DataType>(std::move(key))),
+      second(std::make_shared<DataType>(std::move(item))) {}
+DataType::DataType(Kind value, std::string identity)
+    : kind(value), name(std::move(identity)) {}
+DataType::DataType(Kind value, std::vector<DataType> fields)
+    : kind(value), elements(std::move(fields)) {}
+
+bool operator==(const DataType& left, const DataType& right) {
+  if (left.kind != right.kind || left.name != right.name ||
+      left.specific_trait != right.specific_trait ||
+      left.direct_relation_row != right.direct_relation_row ||
+      left.elements != right.elements) {
+    return false;
+  }
+  if (static_cast<bool>(left.first) != static_cast<bool>(right.first) ||
+      static_cast<bool>(left.second) != static_cast<bool>(right.second)) {
+    return false;
+  }
+  if ((left.first && *left.first != *right.first) ||
+      (left.second && *left.second != *right.second)) {
+    return false;
+  }
+  if (static_cast<bool>(left.finite_domain) !=
+      static_cast<bool>(right.finite_domain)) {
+    return false;
+  }
+  return !left.finite_domain || *left.finite_domain == *right.finite_domain;
+}
 
 std::optional<std::pair<ExactInt, ExactInt>> integer_trait_bounds(
     std::string_view trait) {

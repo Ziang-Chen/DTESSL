@@ -1,5 +1,10 @@
 #include "parser.hpp"
+#include "internal_ast.hpp"
+
+#include <algorithm>
+#include <functional>
 #include <iterator>
+#include <span>
 
 namespace dtessl::internal {
 
@@ -186,7 +191,7 @@ Transition Parser::transition(bool relation_plan) {
         fail(assignment_start,
              "set assignment needs '@ context' when no declaration context is inherited");
       }
-      assignment.value = parse_expression(std::move(expression_tokens), program_.types);
+      assignment.value = parse_expression(std::move(expression_tokens), types_);
       result.emplace_back(context, std::move(assignment));
     }
     return result;
@@ -316,13 +321,13 @@ Transition Parser::transition(bool relation_plan) {
       if (key == "where") {
         if (has_where) fail(key_token, "transition branch repeats where");
         has_where = true;
-        condition = parse_expression(parenthesized_extension_tokens(key_token), program_.types);
+        condition = parse_expression(parenthesized_extension_tokens(key_token), types_);
         continue;
       }
       if (key == "do") {
         if (has_action) fail(key_token, "transition branch repeats do");
         has_action = true;
-        action = parse_action(parenthesized_extension_tokens(key_token), program_.types);
+        action = parse_action(parenthesized_extension_tokens(key_token), types_);
         continue;
       }
       fail(key_token, "unknown transition branch extension '" + key + "'");
@@ -365,7 +370,7 @@ Transition Parser::transition(bool relation_plan) {
       if (depth != 0U) fail(peek(), "unterminated transition + do expression");
     }
     if (tokens.empty()) fail(peek(), "transition + requires a named do expression");
-    action = parse_action(std::move(tokens), program_.types);
+    action = parse_action(std::move(tokens), types_);
   };
   const auto parse_set = [&](std::span<TransitionRoute> routes, std::string_view target_kind) {
     const auto attach = [&](std::string_view context, const Assignment& update) {

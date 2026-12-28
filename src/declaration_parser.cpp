@@ -1,5 +1,8 @@
 #include "parser.hpp"
 
+#include <algorithm>
+#include <unordered_set>
+
 namespace dtessl::internal {
 
 TypeDefinition Parser::type_definition() {
@@ -96,7 +99,7 @@ RelationDeclaration Parser::relation_declaration() {
       if (expression_tokens.empty()) {
         fail(start, "derived relation declaration needs an algebra expression");
       }
-      result.derived_expression = parse_expression(std::move(expression_tokens), program_.types);
+      result.derived_expression = parse_expression(std::move(expression_tokens), types_);
       result.enumerable = true;
       return result;
     }
@@ -149,7 +152,7 @@ RelationDeclaration Parser::relation_declaration() {
     body = take_block_tokens();
   }
   if (body.empty()) fail(start, "relation declaration needs a rule body");
-  result.clauses = parse_clauses(std::move(body), program_.types);
+  result.clauses = parse_clauses(std::move(body), types_);
 
   std::vector<DataType> columns;
   columns.reserve(result.parameters.size());
@@ -173,7 +176,7 @@ RelationDeclaration Parser::relation_declaration() {
       result.parameters.begin(), result.parameters.end(),
       [&](const Parameter& parameter) {
         return generated.contains(parameter.name) ||
-               generate_static_constraint_domain(parameter.type, program_.types).has_value();
+               generate_static_constraint_domain(parameter.type, types_).has_value();
       });
   return result;
 }
@@ -224,7 +227,7 @@ DoDeclaration Parser::do_declaration() {
   }
 
   const auto contract_expression = [&](const Token& key) {
-    return parse_expression(parenthesized_tokens(key, "do contract expression"), program_.types);
+    return parse_expression(parenthesized_tokens(key, "do contract expression"), types_);
   };
 
   std::set<std::string, std::less<>> seen;

@@ -1,21 +1,14 @@
 #pragma once
 
 #include "type_parser.hpp"
+#include "expression_parser.hpp"
 #include "lowering.hpp"
 
 namespace dtessl::internal {
 
-// Each parser consumes the entire token sequence for its construct.
-ExprPtr parse_expression(std::vector<Token> tokens, const TypeRegistry& types);
-TemporalExprPtr parse_temporal(std::vector<Token> tokens, const TypeRegistry& types);
-std::shared_ptr<ActionExpr> parse_action(std::vector<Token> tokens, const TypeRegistry& types);
-std::vector<ComprehensionClause> parse_clauses(std::vector<Token> tokens,
-                                              const TypeRegistry& types);
-
 class Parser : private TypeParser {
  public:
-  Parser(std::vector<Token> tokens, Program::Impl& program)
-      : TypeParser(std::move(tokens), program.types), program_(program) {}
+  Parser(std::vector<Token> tokens, Program::Impl& program);
 
   void parse_declarations();
 

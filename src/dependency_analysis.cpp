@@ -1,6 +1,9 @@
 #include "verification.hpp"
 #include "relation_builtins.hpp"
 
+#include <algorithm>
+#include <functional>
+
 namespace dtessl::internal {
 
 void collect_reads(const ExprPtr& expr, const TypeEnvironment& state,
@@ -261,7 +264,6 @@ void verify_relations_and_functions(Program::Impl& program) {
   }
   for (auto& [name, relation] : program.relations) {
     if (!relation.enumerable || uncacheable_relations.contains(name)) {
-      relation.cacheable = false;
       relation.memo.reset();
       continue;
     }
@@ -290,8 +292,7 @@ void verify_relations_and_functions(Program::Impl& program) {
               ? qualified
               : read);
     }
-    relation.cacheable = true;
-    relation.memo = std::make_shared<RelationPlanMemo>();
+    relation.enable_memoization();
   }
   for (const auto& [name, function] : program.functions) {
     if (program.types.contains(name) || program.relations.contains(name) ||

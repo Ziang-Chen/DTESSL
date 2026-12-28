@@ -1,5 +1,8 @@
 #include "inference.hpp"
 
+#include <algorithm>
+#include <unordered_set>
+
 namespace dtessl::internal {
 
 DataType Inference::logical_name_type(const ExprPtr& expr) const {

@@ -1,4 +1,8 @@
 #include "lowering.hpp"
+#include "internal_ast.hpp"
+
+#include <algorithm>
+#include <functional>
 
 namespace dtessl::internal {
 

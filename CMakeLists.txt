@@ -16,6 +16,7 @@ add_library(dtessl
   src/parser.cpp
   src/type_parser.cpp
   src/declaration_parser.cpp
+  src/expression_ast.cpp
   src/expression_parser.cpp
   src/state_parser.cpp
   src/transition_parser.cpp
@@ -49,8 +50,9 @@ add_library(dtessl
   src/solver.cpp
   src/backend.cpp
   src/value_codec.cpp)
-# The value layer builds without the AST. Only the modules that consume the
-# typed program include internal_ast.hpp. Only the parser consumes tokens.
+# Only passes that need Program::Impl include internal_ast.hpp.
+#   type_parser       shared type syntax, domains and typed initial values
+#   expression_ast    expression and temporal node construction
 #   frontend          parse and language service entry points
 #   lowering          schema, relation and capture expansion
 #   compact_lowering  compact declarations and state axes

@@ -2,6 +2,8 @@
 #include "dtessl/backend.hpp"
 #include "relation_builtins.hpp"
 
+#include <algorithm>
+
 // Backend-neutral feature discovery and backend projection negotiation.
 // Deliberately depends on verified Program semantics, not parser syntax or
 // solver internals.
