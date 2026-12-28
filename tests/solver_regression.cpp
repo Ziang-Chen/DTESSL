@@ -305,17 +305,25 @@ relation Late(x: int):
   round > 0
 
 relation Later: relation int = Late
+relation Alias: relation int = Later
 
 transition Tick():
   case go (S @ sys) -> (S @ sys):
     set @ sys:
-      bad = 0 ~ Later
+      bad = 0 ~ Alias
 
 procedure P @ sys:
   initial (S @ sys)
 Claim Safe @ procedure P:
   always(not bad)
 )");
+  // Alias sorts before both dependencies. Revisiting the same state must
+  // still re-evaluate the enumerable relation at a different logical round.
+  auto indirect = Engine::from_procedure(derived, "P", encoding);
+  for (int tick = 1; tick <= 2; ++tick) {
+    require(indirect.step_transition({"Tick", {}}).state.at("bad").as_bool() ==
+                (tick == 2), "derived relation cached a time-dependent result");
+  }
   const auto completes = parse(fixture(dir, "eventually_verified.dtessl"));
   for (const auto profile : profiles) {
     SolverLimits limits;

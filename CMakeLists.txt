@@ -13,6 +13,12 @@ add_library(dtessl
   src/value.cpp
   src/frontend.cpp
   src/verifier.cpp
+  src/type_system.cpp
+  src/expression_types.cpp
+  src/dependency_analysis.cpp
+  src/action_verifier.cpp
+  src/program_index.cpp
+  src/route_verifier.cpp
   src/evaluator.cpp
   src/semantics.cpp
   src/relation_semantics.cpp
@@ -28,7 +34,9 @@ add_library(dtessl
   src/value_codec.cpp)
 # The value layer builds without the AST. Only the modules that consume the
 # typed program include internal_ast.hpp. The parser tree is local to frontend.
-#   verifier          static validation and lowering, including initial states
+#   verifier          verification order, invariants, traces and claims
+#   verification.hpp  private pass interfaces for typing, dependencies, actions,
+#                     state/route indexing and route validation
 #   evaluator         expression evaluation and action plan construction
 #   semantics         stable typed relations and Property dispositions
 #   relation_semantics lazy comprehensions, indexed joins/closure and plan cache
@@ -74,7 +82,7 @@ if(DTESSL_BUILD_TESTS)
   endforeach()
   add_executable(dtessl_parity_tests tests/entrypoint_parity.cpp)
   target_link_libraries(dtessl_parity_tests PRIVATE dtessl)
-  foreach(suite IN ITEMS verification capture instances routes wildcard)
+  foreach(suite IN ITEMS verification capture instances routes wildcard verification_order)
     add_test(NAME dtessl.parity_${suite} COMMAND dtessl_parity_tests ${suite})
   endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)

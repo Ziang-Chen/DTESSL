@@ -226,6 +226,26 @@ transition Pick @ Tick(high: bool, bad: bool) @ sys [optimized_score = sys.score
           "dense and reference route decisions differ");
 }
 
+void check_diagnostic(std::string_view source, std::size_t line, std::size_t column,
+                      std::string_view expected) {
+  const auto analysis = analyze_source(source, "test://verification", 1);
+  try {
+    (void)parse(source);
+  } catch (const Error& error) {
+    require(error.line() == line && error.column() == column &&
+                std::string_view(error.what()).find(expected) != std::string_view::npos,
+            "unexpected first verification error or location");
+    require(!analysis.valid() && analysis.diagnostics.size() == 1,
+            "language analysis must report the first verification error");
+    const auto& diagnostic = analysis.diagnostics.front();
+    require(diagnostic.code == "DTESSL2001" && diagnostic.message == error.what() &&
+                diagnostic.range.start.line == line && diagnostic.range.start.column == column,
+            "language analysis and parse disagree on the first verification error");
+    return;
+  }
+  throw Error("verification accepted an invalid program");
+}
+
 void check_unknown_wildcard() {
   constexpr auto source = R"(state A @ sys initial:
   value: int = 0
@@ -237,17 +257,44 @@ transition Move():
     where:
       true
 )";
-  const auto analysis = analyze_source(source, "test://unknown-wildcard", 1);
-  try {
-    (void)parse(source);
-  } catch (const Error& error) {
-    require(error.line() == 7 && std::string_view(error.what()).find("unknown context @unknown") !=
-                std::string_view::npos && !analysis.valid() &&
-                analysis.diagnostics.front().message == error.what(),
-            "missing wildcard context did not produce a shared source diagnostic");
-    return;
-  }
-  throw Error("wildcard expansion silently dropped an invalid route");
+  check_diagnostic(source, 7, 17, "unknown context @unknown");
+}
+
+void check_verification_order() {
+  // Fix one error at a time. A later guard is checked before an earlier
+  // assignment, and trace paths are resolved before running initial invariants.
+  std::string source = R"(state A @ sys:
+  value: int = 0
+  invariant:
+    1
+transition Move():
+  case write (A @ sys) -> (A @ sys):
+    set:
+      value = true @ sys
+  case guard (A @ sys) -> (A @ sys):
+    where:
+      42
+trace View:
+  capture closed:
+    transition (Move.missing)
+)";
+  const auto replace = [&](std::string_view from, std::string_view to) {
+    source.replace(source.find(from), from.size(), to);
+  };
+  check_diagnostic(source, 1, 1, "exactly one initial state");
+  replace("sys:", "sys initial:");
+  check_diagnostic(source, 11, 7, "where clause in transition 'Move' must be bool");
+  replace("42", "true");
+  check_diagnostic(source, 8, 7, "assignment to 'value' has the wrong type");
+  replace("value = true", "value = 1");
+  check_diagnostic(source, 4, 5, "invariant in state 'A' must be bool");
+  replace("    1", "    false");
+  check_diagnostic(source, 12, 1, "unknown transition path 'Move.missing'");
+  replace("Move.missing", "Move.guard");
+  replace("    false", "    true");
+  (void)parse(source);
+  require(analyze_source(source, "test://repaired", 1).valid(),
+          "repaired transition path failed verification");
 }
 
 }  // namespace
@@ -261,6 +308,7 @@ int main(int argc, char** argv) {
     else if (suite == "instances") check_instances();
     else if (suite == "routes") check_routes();
     else if (suite == "wildcard") check_unknown_wildcard();
+    else if (suite == "verification_order") check_verification_order();
     else return 2;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

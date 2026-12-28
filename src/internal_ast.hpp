@@ -700,7 +700,8 @@ struct Fragment {
   std::vector<std::size_t> exits;
 };
 
-// Type and program verification (verifier.cpp)
+// Shared type checks, program lookups and the frontend verification entrypoint.
+// Pass-specific helpers stay private to the verifier (verification.hpp).
 void verify_program(Program::Impl& program);
 std::string type_identity(const DataType& type);
 std::optional<std::pair<ExactInt, ExactInt>> integer_trait_bounds(std::string_view trait);
