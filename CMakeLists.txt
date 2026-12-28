@@ -9,6 +9,10 @@ endif()
 option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 
 add_library(dtessl
+  # Let Make start the long-running units while the smaller passes compile.
+  src/runtime.cpp
+  src/solver.cpp
+  src/semantic_descriptor.cpp
   src/exact_numeric.cpp
   src/value.cpp
   src/frontend.cpp
@@ -40,14 +44,11 @@ add_library(dtessl
   src/action_plan.cpp
   src/semantics.cpp
   src/relation_semantics.cpp
-  src/runtime.cpp
   src/capture_semantics.cpp
   src/trace_semantics.cpp
   src/monitor_semantics.cpp
   src/language_service.cpp
-  src/semantic_descriptor.cpp
   src/embedding.cpp
-  src/solver.cpp
   src/backend.cpp
   src/value_codec.cpp)
 # Only passes that need Program::Impl include internal_ast.hpp.
