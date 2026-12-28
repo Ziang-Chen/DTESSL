@@ -3,7 +3,21 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
-## Unreleased
+## v0.4.13
+
+- Add ten [weak memory examples](examples/weak_memory/README.md) covering
+  store buffers, fences, message passing, forwarding, independent readers
+  and flush starvation.
+- Add weak and strong fairness for transition families, including fair lasso
+  construction and replay under the original query. Default search is unchanged.
+- Add optional partial-order and symmetry reductions for [checked Boolean
+  safety models](docs/SOLVER.md#checked-safety-reductions), with separate
+  pruning counts. CLI JSON records the query options. Rebuild C++ callers
+  for the extended `SolverLimits` and `ClaimSolveResult` layouts.
+- Add independent checks over 4,096 fairness models and 256 symmetric models,
+  alongside the existing 4,096-graph regression corpus.
+
+### Internal architecture and build changes
 
 - Store immutable type annotations in the AST. Keep the recursive type
   representation out of engine execution, trace replay and solver search.

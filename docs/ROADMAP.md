@@ -3,7 +3,7 @@
 Versions follow `vMilestone.MajorFeature.MinorFeature`. Each row is an
 acceptance slice, not merely a calendar label.
 
-Current standalone foundation release is `v0.4.12`. External VM integration
+Current standalone foundation release is `v0.4.13`. External VM integration
 is versioned separately. See the [changelog](../CHANGELOG.md) for release history.
 
 ## Permanent architecture invariant — 2026-08-28
@@ -66,6 +66,7 @@ ordered workflow steps. Static topology and dynamic `where` remain distinct.
 | `v0.4.10` | Concurrent exploration, slice verification, indexed relation plans | Explicit `single-transition`/`open-event`/`atomic-transition-bag`/`atomic-event-bag` Solver profiles, replayable batch counterexamples, cross-Claim base graph sharing, verified `reduced_trace_artifact` independent-slice replay check, frontier closure, linear DFS `acyclic`, indexed equijoins, state-dependency `RelationPlan` caching, and independent C++20 translation units |
 | `v0.4.11` | Solver correctness | Transitive time dependencies, budget-independent terminality and strong within obligations, exhaustive three-vertex regression corpus |
 | `v0.4.12` | Witness validation and coverage | Trusted query checks, independent replay of finite/deadlock/lasso violations, Boolean input coverage, strict CLI exits and structured reports |
+| `v0.4.13` | Weak memory examples and search controls | [Paired litmus tests](../examples/weak_memory/README.md), weak and strong transition fairness, independent fair witness checks, checked partial-order and symmetry reductions for Boolean safety queries |
 | `v0.5.0` | Typed action and scheduler model | Canonical call DAG, typed port registry, `requires` relation, deterministic scheduler queries and backend-neutral ActionPlan API without physical receipt ingestion |
 | `v0.6.0` | Context and Binding | Package/namespace, immutable shared values, first-class Binding skeleton and typed derived bindings, stale generation/fencing tests |
 | `v0.7.0` | Monitor automata and assurance | Compile existing claims/invariants to monitor automata, trace redaction, evidence metadata and refinement-oriented statuses |

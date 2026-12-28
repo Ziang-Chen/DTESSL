@@ -8,8 +8,57 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
+- Current target: `v0.4.13` weak memory examples and explicit search options
 - Stop orders: none
+
+## v0.4.13
+
+Requested 2026-12-28. Add weak memory examples, fairness assumptions,
+partial-order reduction and symmetry reduction in a minor release.
+Keep the existing default search and independent reference encoding.
+
+- [x] Ten [executable examples](../examples/weak_memory/README.md) compare
+  store buffering, fences, message passing, forwarding, reader visibility
+  and flush scheduling. The installed v0.4.13 CLI checked all ten sources
+  and 42 strict JSON queries, including replayed failures.
+- [x] Weak fairness excludes the continuous starvation loop. Intermittent
+  admission still admits a weakly fair loop, while strong fairness excludes
+  it. Tested all four profiles, simultaneous assumptions, a closed walk
+  requiring two different self-loops, a transition ensure, finite failure,
+  cutoffs and rejection of relabelled unfair witnesses.
+- [x] A separate reference enumerates recurrent subsets on 512 directed
+  graphs with eight enabling masks for an exit action. In each encoding,
+  all 4,096 cases agreed on both weak and strong queries. Each run replayed
+  5,422 witnesses through the other encoding.
+- [x] Another independent graph oracle checks 256 symmetric Boolean models
+  with 96 unsafe cases. In each encoding, complete, partial-order, symmetry
+  and combined searches matched on all 1,024 queries. Replayed every failure.
+  Checked invalid swaps, asymmetric initial states, transitions and Claims,
+  disabled dependencies, cache isolation and incomplete candidate budgets.
+- [x] Paired observations for the default single-transition profile follow.
+  Cells count reached embeddings, stopping at the first counterexample
+  for unsafe models. These are search counts, with no timing claim.
+
+| Model | Full | POR | Symmetry | Both | Outcome in all modes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Store buffer | 19 | 12 | 13 | 10 | finite counterexample |
+| Store buffer with fences | 20 | 15 | 12 | 10 | verified |
+| Independent readers, shared visibility | 97 | 97 | 53 | 53 | verified |
+| Independent readers, separate visibility | 364 | 245 | 196 | 136 | finite counterexample |
+
+- [x] Code at `6b620da` passed 93/93 CTest cases in grouped Release,
+  separate-file Release and separate-file Debug with ASan and UBSan,
+  all under `-Werror`. Both original 4,096-model checks reported zero
+  discrepancies in each configuration. The original oracle is unchanged.
+- [x] A separate C++ client built through `add_subdirectory` and exercised
+  both fairness modes, combined reduction and cross-encoding replay.
+  Public query and result structures grew. Recompile C++ consumers.
+  The external VM checkout remains outside this release.
+
+Scope stays explicit. The memory examples describe finite operational
+models. Fairness is an opt-in liveness assumption. The checked reductions
+are limited to single-transition Boolean safety models and reject fairness
+and history-dependent queries. See [Solver scope](SOLVER.md#checked-safety-reductions).
 
 ## Fifth architecture cleanup after v0.4.12
 

@@ -6,7 +6,7 @@
 
 **DTESSL**（Discrete-Time Event System Simulation Language，戴特赛尔）是一个独立的、
 确定性的离散时间事件系统建模、仿真与有界验证语言。当前参考实现是无第三方依赖的
-C++20 库与命令行工具（当前版本 `v0.4.12`）。
+C++20 库与命令行工具（当前版本 `v0.4.13`）。
 
 DTESSL 将递归有类型状态空间、一等有限关系代数、同快照并发因果轮次（`round`）、
 时序性质乘积搜索（`EmbeddingExpand × ClaimMonitor`）、基于 occurrence 的因果捕获重放
@@ -40,6 +40,22 @@ LICENSE file; see [licensing scope and historical grant](LICENSING.md).
 - [Language Service 与 REPL](docs/LANGUAGE_SERVICE.md)
 - [State case、有限域与 Delta](docs/STATE_CASE_AND_FINITE_DOMAINS.md)
 - [变更记录](CHANGELOG.md)
+
+## 弱内存与模型检查
+
+[10 个弱内存示例](examples/weak_memory/README.md)可直接对照写缓冲、屏障、消息传递、
+写入转发和独立读者的观察顺序。默认采用完整搜索，无调度公平性假设。
+`--weak-fair=Flush` 和 `--strong-fair=Flush` 分别要求持续可执行、反复可执行的刷写
+在无限执行中得到调度。它们只影响本次查询。
+
+```sh
+build/dtessl verify-claim examples/weak_memory/flush_intermittent.dtessl Drains --strong-fair=Flush
+build/dtessl verify-claim examples/weak_memory/sb_fenced.dtessl NoBothZero --por \
+  --symmetry=x:y --symmetry=issued0:issued1 --symmetry=read0:read1 --symmetry=r0:r1
+```
+
+第二条命令对安全性质同时启用偏序约简和对称性约简。求解器校验字段交换、
+性质和迁移的对应关系。当前约简仅支持[限定的布尔安全模型](docs/SOLVER.md#checked-safety-reductions)。
 
 ## 设计思想与形式化语义
 

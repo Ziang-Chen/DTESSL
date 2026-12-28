@@ -55,7 +55,9 @@ The implementation follows the same stability boundary:
 | `capture_semantics.cpp` | occurrence selection and procedure field projection | low |
 | `trace_semantics.hpp`, `trace_semantics.cpp` | capture and monitor interfaces, finite trace-position and temporal interpretation | low |
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
-| `solver.cpp` | product search, witness prefixes and cycle detection | low |
+| `solver.cpp`, `solver_product.hpp` | product search, witness prefixes and cycle detection | low |
+| `solver_fairness.cpp` | fair component decomposition and closed walks | medium |
+| `solver_reduction.cpp` | safety visibility, independence and permutation checks | medium |
 | `solver_expansion.cpp` | input domains, round admission, terminal checks and cached base graph expansion | low |
 | `solver_obligations.cpp` | time dependencies and transition monitors | low |
 | `counterexample.cpp` | fresh replay and validation of submitted witnesses | low |
@@ -312,6 +314,98 @@ When candidate multiset combinations at an Embedding exceed
 never `verified`. Every counterexample frame records the full round
 `OccurrenceInput` batch and can be independently replayed and checked against
 the production `Engine` via `replay_counterexample`.
+
+## Transition fairness
+
+v0.4.13 keeps scheduling unrestricted by default. Fairness is an explicit
+assumption on infinite executions of one query. It leaves finite failures,
+deadlocks, bounded deadlines, runtime dispatch and replay semantics intact.
+
+| CLI flag | C++ list in `SolverLimits` | Requirement on a repeating loop |
+| --- | --- | --- |
+| `--weak-fair=Flush` | `weak_fair` | If enabled at every loop source, Flush must occur on a loop edge. |
+| `--strong-fair=Flush` | `strong_fair` | If enabled at any loop source, Flush must occur on a loop edge. |
+
+A name identifies an in-scope transition family. Multiple distinct names
+conjoin their requirements. Unknown names, route labels, duplicate names and
+state-only queries with assumptions are errors. Enabled means that at least
+one round admitted under the chosen profile includes that family. This
+includes edges that leave the pending part of the graph. A state-preserving
+occurrence counts. Parameter values, individual routes and different members
+of a batch do not receive separate scheduling guarantees.
+
+For each pending eventuality or strong until, including transition obligations,
+the Solver examines strongly connected components of waiting product states.
+It uses complete round admission at each loop source. An internal occurrence
+satisfies its assumption if the walk visits that edge. A missing weak action
+needs a disabling vertex on the walk. For a missing strong action, remove all
+enabling vertices and recompute components since a fair subcycle may remain.
+Paths inside a component connect the required edges and disabling vertices.
+The result may visit a vertex more than once before closing the loop.
+
+Independent replay enumerates rounds afresh at each loop source. It checks
+the mask for the edge into the next frame, including the closing edge.
+An occurrence on the prefix cannot discharge a loop requirement. An unknown
+input domain or candidate truncation cannot establish a fair loop from
+incomplete admission. The usual coverage and budget rules still apply.
+
+```sh
+build/dtessl verify-claim examples/weak_memory/flush_intermittent.dtessl Drains --weak-fair=Flush
+build/dtessl verify-claim examples/weak_memory/flush_intermittent.dtessl Drains --strong-fair=Flush
+```
+
+The first returns a validated lasso. The second verifies under the stronger
+assumption. See the [litmus suite](../examples/weak_memory/README.md) for the
+continuous case and the memory propagation rules.
+
+## Checked safety reductions
+
+Two optional reductions apply to `single-transition` procedure queries with a
+history-free `always` predicate on a single flat state of unconstrained Boolean
+fields. Use one parameterless self-route per global transition and local,
+total Boolean expressions. Fairness, invariants, scoring, effects, relation
+constraints, procedure-local transitions, transition obligations and temporal
+history are excluded. Unsupported requests fail explicitly. Use the default
+full search to check such models. Reduced graphs belong to one query and
+cannot populate the shared expansion cache.
+
+- `--por` sets `partial_order_reduction`. After complete admission the Solver
+  may choose one enabled action whose writes the predicate cannot observe.
+  The action requires a private flag to be false and sets it permanently true.
+  Every other action either needs such a flag to be true or has no read/write,
+  write/read or write/write conflict with the selected action. The check
+  covers disabled actions too. An independent prefix can commute past the
+  selected step. If the prefix already witnesses failure, inserting the
+  invisible step preserves it. The number of set private flags increases on
+  reduced steps and cannot decrease, ruling out endless deferral. If the
+  check fails, all admitted alternatives remain.
+- Repeated `--symmetry=left:right` flags populate `symmetry` with disjoint
+  field pairs forming **one simultaneous involution**. The Solver checks
+  equality of initial values, the complete multiset of guards and field
+  updates under renaming, and the safety predicate. Comparison is structural
+  with commutative Boolean operands normalized. A valid but syntactically
+  different symmetry can be rejected. The first concrete member of an orbit
+  supplies the executable state and its path. Skipping edges to its twin
+  never splices a renamed state into a counterexample.
+- The checks compose because the permutation preserves the guard and update
+  structure, including the count of set private flags. Both modes preserve
+  safety on complete search. Prefix length, discovery order, and how much
+  fits a given budget may change. A truncated run cannot prove safety.
+
+```cpp
+dtessl::SolverLimits options;
+options.partial_order_reduction = true;
+options.symmetry = {{"x", "y"}, {"issued0", "issued1"},
+                    {"read0", "read1"}, {"r0", "r1"}};
+const auto report = dtessl::Solver(program).verify_claim("NoBothZero", options);
+```
+
+The JSON `scope` records `weak_fair`, `strong_fair`, `por` and `symmetry`.
+The C++ result and JSON `explored` section report `por_pruned_edges` and
+`symmetry_pruned_edges`. They count edges skipped immediately at expanded
+states. The implementation still probes candidate rounds before pruning.
+Compare explored states separately from elapsed time. Recompile C++ callers
+against the new public structures before linking this version.
 
 ## Counterexample validation and coverage (v0.4.12)
 
