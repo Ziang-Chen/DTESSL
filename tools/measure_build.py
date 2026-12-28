@@ -40,16 +40,26 @@ def measure(root, jobs):
     source = root / "source" / "src"
     # Older revisions kept DataType and Program::Impl in the same header.
     types = "type_model.hpp" if (source / "type_model.hpp").exists() else "internal_ast.hpp"
+    dependencies = []
     for probe in (*PROBES, types):
         if probe != "clean":
-            # Only modify timestamps in this disposable archive.
+            # Some Make versions compare timestamps in whole seconds. Wait
+            # outside the timed interval so even the newest object is older.
+            time.sleep(1.05)
             (source / probe).touch()
         start = time.monotonic()
         log = subprocess.check_output(command + (["--clean-first"] if probe == "clean" else []))
         times.append(time.monotonic() - start)
         counts.append(log.count(b"Building CXX object"))
-        if not counts[-1]:
-            raise RuntimeError(f"{probe} did not trigger a measurable rebuild")
+        if probe == "clean":
+            target = build / "CMakeFiles" / "dtessl.dir"
+            dependencies = [p.read_bytes() for p in target.rglob("*.o.d")]
+            expected = len(dependencies)
+        else:
+            marker = f"/src/{probe}".encode()
+            expected = sum(marker in deps for deps in dependencies)
+        if not counts[-1] or (dependencies and expected != counts[-1]):
+            raise RuntimeError(f"{probe} rebuilt {counts[-1]} objects, expected {expected}")
     return (build / "libdtessl.a").stat().st_size, counts, times
 
 
