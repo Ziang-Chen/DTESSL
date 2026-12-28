@@ -28,6 +28,11 @@ struct SolverLimits {
   // Upper bound on multiset round candidates probed per base Embedding.
   std::size_t max_round_candidates{4096};
 
+  // Fairness applies only to infinite paths. Names identify transition
+  // families, including all their routes, inputs and admitted batch members.
+  std::vector<std::string> weak_fair{};
+  std::vector<std::string> strong_fair{};
+
   friend bool operator==(const SolverLimits&, const SolverLimits&) = default;
 };
 

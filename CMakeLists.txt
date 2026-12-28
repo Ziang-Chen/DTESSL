@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.12)
+set(DTESSL_VERSION 0.4.13)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -10,6 +10,7 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 
 add_library(dtessl
   src/solver.cpp
+  src/solver_fairness.cpp
   src/program_index.cpp
   src/evaluator.cpp
   src/embedding.cpp
@@ -97,7 +98,10 @@ if(DTESSL_BUILD_TESTS)
   enable_testing()
   add_executable(dtessl_exhaustive tests/solver_exhaustive.cpp)
   target_link_libraries(dtessl_exhaustive PRIVATE dtessl)
+  add_executable(dtessl_fairness tests/fairness_exhaustive.cpp)
+  target_link_libraries(dtessl_fairness PRIVATE dtessl)
   foreach(encoding IN ITEMS dense reference)
+    add_test(NAME dtessl.fairness_${encoding} COMMAND dtessl_fairness ${encoding})
     add_test(NAME dtessl.exhaustive_${encoding} COMMAND dtessl_exhaustive ${encoding})
   endforeach()
   add_executable(dtessl_solver_tests tests/solver_regression.cpp)

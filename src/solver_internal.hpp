@@ -22,6 +22,18 @@ bool terminal_state_exhausted(const Program::Impl& program, const ClaimDeclarati
                               const SolverLimits& limits, std::size_t batch_size,
                               const Engine& engine);
 
+inline std::size_t fair_count(const SolverLimits& limits) {
+  return limits.weak_fair.size() + limits.strong_fair.size();
+}
+inline bool has_fairness(const SolverLimits& limits) { return fair_count(limits) != 0; }
+void validate_fairness(const Program::Impl& program, const ClaimDeclaration& claim,
+                       const SolverLimits& limits);
+void record_fair_actions(const SolverLimits& limits, std::span<const std::string> paths,
+                         std::vector<bool>& mask);
+std::vector<bool> fair_enabled_at(const Program::Impl& program,
+                                  const ClaimDeclaration& claim,
+                                  const SolverLimits& limits, const Engine& engine);
+
 bool claim_uses_time(const Program::Impl& program, const ClaimDeclaration& claim);
 struct TransitionObligationSpec {
   std::string trigger;

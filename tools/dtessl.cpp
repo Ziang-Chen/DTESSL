@@ -360,6 +360,14 @@ std::string json_string(std::string_view text) {
 // validated any witness with the original query, outside the search graph.
 void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& r) {
   const auto& c = r.coverage;
+  const auto names = [](const std::vector<std::string>& actions) {
+    std::string array = "[";
+    for (const auto& action : actions) {
+      if (array.size() > 1) array += ",";
+      array += json_string(action);
+    }
+    return array + "]";
+  };
   out << std::boolalpha
       << "{\"schema\":\"dtessl.verify.v1\",\"version\":" << json_string(r.solver_version)
       << ",\"source_sha256\":" << json_string(r.source_digest)
@@ -371,6 +379,8 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"max_depth\":" << r.limits.max_depth
       << ",\"max_embeddings\":" << r.limits.max_embeddings
       << ",\"max_round_candidates\":" << r.limits.max_round_candidates
+      << ",\"weak_fair\":" << names(r.limits.weak_fair)
+      << ",\"strong_fair\":" << names(r.limits.strong_fair)
       << "},\"coverage\":{\"input_domain_complete\":" << c.input_domain_complete
       << ",\"candidate_enumeration_complete\":" << c.candidate_enumeration_complete
       << ",\"depth_limited\":" << c.depth_limited
@@ -1051,7 +1061,7 @@ void usage(std::ostream& out) {
       << "  dtessl features <program.dtessl>\n"
       << "  dtessl plans <program.dtessl>\n"
       << "  dtessl bench <program.dtessl> <Transition> [iterations]\n"
-      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]\n"
+      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]\n"
       << "  dtessl descriptor-check <model.semantic>\n"
       << "  dtessl descriptor-generate <model.semantic>\n"
       << "  dtessl descriptor-source-map <model.semantic>\n"
@@ -1270,7 +1280,7 @@ int main(int argc, char** argv) {
     if (command == "verify-claim") {
       if (argc < 4) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]");
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]");
       }
       dtessl::SolverLimits limits;
       bool strict = false;
@@ -1278,6 +1288,11 @@ int main(int argc, char** argv) {
       std::vector<std::string_view> positional;
       for (int argument = 4; argument < argc; ++argument) {
         const std::string_view text = argv[argument];
+        if (text.starts_with("--weak-fair=") || text.starts_with("--strong-fair=")) {
+          auto& actions = text.starts_with("--weak-fair=") ? limits.weak_fair : limits.strong_fair;
+          actions.emplace_back(text.substr(text.find('=') + 1U));
+          continue;
+        }
         if (text == "--require-verified") {
           strict = true;
           continue;
@@ -1329,7 +1344,7 @@ int main(int argc, char** argv) {
       }
       if (positional.size() > 2U) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--require-verified] [--json]");
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]");
       }
       const auto parse_limit = [&](std::size_t index, std::size_t& target,
                                    std::string_view description) {
@@ -1363,8 +1378,10 @@ int main(int argc, char** argv) {
                 << " depth=" << verified.max_depth_reached
                 << " profile="
                 << dtessl::solver_exploration_profile_name(verified.profile)
-                << " max-batch=" << verified.effective_max_batch_size << '\n'
-                << verified.detail << '\n';
+                << " max-batch=" << verified.effective_max_batch_size;
+      for (const auto& name : limits.weak_fair) std::cout << " weak-fair=" << name;
+      for (const auto& name : limits.strong_fair) std::cout << " strong-fair=" << name;
+      std::cout << '\n' << verified.detail << '\n';
       for (const dtessl::CounterexampleFrame& frame : verified.counterexample) {
         std::cout << "counterexample depth=" << frame.depth
                   << " embedding=" << frame.embedding_digest;

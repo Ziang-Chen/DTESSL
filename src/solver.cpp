@@ -1,4 +1,4 @@
-#include "solver_internal.hpp"
+#include "solver_product.hpp"
 #include "internal_ast.hpp"
 #include "solver_expansion.hpp"
 #include "dtessl/scratch_pool.hpp"
@@ -26,23 +26,6 @@ struct BaseGraphCacheKey {
            std::tie(right.entry_kind, right.entry_target, right.profile,
                     right.max_batch_size, right.max_round_candidates);
   }
-};
-
-struct ProductEdgeInfo {
-  std::size_t target{0};
-  std::string summary;
-  std::vector<std::string> transitions;
-  std::vector<OccurrenceInput> inputs;
-  EmbeddingDelta delta;
-};
-struct ProductNode {
-  std::size_t embedding{0};
-  ClaimMonitorState monitor;
-  std::vector<ActiveObligation> obligations;
-  std::optional<std::size_t> parent;
-  std::size_t incoming{0};
-  std::size_t depth{0};
-  std::vector<ProductEdgeInfo> edges;
 };
 
 // Nodes refer to their parent's edge by index. A vector reallocation or a
@@ -95,6 +78,25 @@ struct ProductPaths {
         return obligation.active &&
                obligation.state.phase == MonitorPhase::Waiting;
       };
+      if (has_fairness(result.limits)) {
+        std::vector<bool> eligible(nodes.size());
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+          eligible[i] = waiting(i) && !nodes[i].enabled.empty();
+        }
+        const auto walk = fair_cycle(nodes, std::move(eligible), result.limits);
+        if (walk.empty()) continue;
+        result.status = ClaimSolveStatus::Counterexample;
+        result.witness_kind = CounterexampleKind::Lasso;
+        result.violated_property = condition == 0U
+            ? claim.name : obligation_specs[condition - 1U].use.name;
+        result.counterexample = prefix(walk.front().first);
+        result.loop_start = result.counterexample.size() - 1U;
+        for (const auto& [source, index] : walk) {
+          append(result.counterexample, nodes[source].edges[index]);
+        }
+        result.detail = "a fair cycle postpones a pending temporal obligation";
+        return true;
+      }
       scratch.reset();
       auto* color = static_cast<std::uint8_t*>(scratch.allocate(
           nodes.size() * sizeof(std::uint8_t), alignof(std::uint8_t)));
@@ -192,6 +194,7 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
     throw Error("unknown Claim '" + std::string(claim_name) + "'");
   }
 
+  validate_fairness(program, *claim, limits);
   ClaimSolveResult result;
   result.claim = claim->name;
   result.limits = limits;
@@ -360,6 +363,21 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
       update_counts();
       result.detail = *expansion.fatal_error;
       return result;
+    }
+
+    if (has_fairness(limits) && !expansion.parameterized_inputs &&
+        !expansion.candidate_limited) {
+      // Admission includes edges leaving the waiting subgraph, even when a
+      // storage cap prevented us from retaining their target.
+      auto& enabled = nodes[cursor].enabled;
+      if (!expansion.expanded) {
+        enabled = fair_enabled_at(program, *claim, limits, base_cache.engines[base_index]);
+      } else {
+        enabled.resize(fair_count(limits));
+        for (const auto& edge : expansion.edges) {
+          record_fair_actions(limits, edge.transitions, enabled);
+        }
+      }
     }
 
     for (const CachedOutgoingEdge& edge : expansion.edges) {

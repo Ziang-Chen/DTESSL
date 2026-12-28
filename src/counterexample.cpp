@@ -42,6 +42,7 @@ TraceResult validate_counterexample(const Program& program,
   if (claim == impl.claims.end() || claim_uses_time(impl, *claim)) {
     throw Error("unknown or time-dependent counterexample Claim");
   }
+  validate_fairness(impl, *claim, expected_limits);
   const auto& frames = solved.counterexample;
   const bool lasso = solved.witness_kind == CounterexampleKind::Lasso;
   if (lasso != solved.loop_start.has_value() ||
@@ -91,6 +92,9 @@ TraceResult validate_counterexample(const Program& program,
   replayed.rounds.reserve(frames.size() - 1U);
   std::string loop_key;
   bool finite_violation = false;
+  std::vector<bool> required(fair_count(expected_limits));
+  std::fill_n(required.begin(), expected_limits.weak_fair.size(), true);
+  std::vector<bool> taken(required.size());
   for (std::size_t i = 0; i < frames.size(); ++i) {
     const auto& frame = frames[i];
     if (i > 0) {
@@ -136,12 +140,25 @@ TraceResult validate_counterexample(const Program& program,
       finite_violation = true;
     }
     if (lasso && i >= *solved.loop_start) {
+      // Frame i stores the edge INTO i. Count only the outgoing loop
+      // edges, never the prefix edge that first reached the loop entry.
+      if (has_fairness(expected_limits) && i + 1U < frames.size()) {
+        const auto enabled = fair_enabled_at(impl, *claim, expected_limits, engine);
+        for (std::size_t j = 0; j < required.size(); ++j) {
+          required[j] = j < expected_limits.weak_fair.size()
+              ? required[j] && enabled[j] : required[j] || enabled[j];
+        }
+        record_fair_actions(expected_limits, frames[i + 1U].transitions, taken);
+      }
       if (!property_active(true)) throw Error("loop does not postpone the property");
       if (i == *solved.loop_start) loop_key = monitor_key(state) + obligation_key(obligations);
     }
   }
 
   if (lasso) {
+    for (std::size_t j = 0; j < required.size(); ++j) {
+      if (required[j] && !taken[j]) throw Error("counterexample loop violates fairness");
+    }
     if (frames[*solved.loop_start].embedding != frames.back().embedding ||
         loop_key != monitor_key(state) + obligation_key(obligations)) {
       throw Error("counterexample does not close the full product loop");

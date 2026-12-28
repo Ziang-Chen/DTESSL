@@ -357,6 +357,21 @@ std::vector<ExpandedRoundStep> enumerate_rounds(
 
 }  // namespace
 
+std::vector<bool> fair_enabled_at(const Program::Impl& program,
+                                  const ClaimDeclaration& claim,
+                                  const SolverLimits& limits, const Engine& engine) {
+  EnumerationStatus status;
+  const auto steps = enumerate_rounds(program, claim, limits.profile,
+                                      resolve_effective_batch_size(limits),
+                                      limits.max_round_candidates, engine, status);
+  if (status.fatal_error || status.parameterized_inputs || status.candidate_limited) {
+    throw Error("fair loop needs complete round admission");
+  }
+  std::vector<bool> enabled(fair_count(limits));
+  for (const auto& step : steps) record_fair_actions(limits, step.transitions, enabled);
+  return enabled;
+}
+
 bool terminal_state_exhausted(const Program::Impl& program, const ClaimDeclaration& claim,
                               const SolverLimits& limits, std::size_t batch_size,
                               const Engine& engine) {
