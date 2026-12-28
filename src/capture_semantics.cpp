@@ -182,4 +182,34 @@ void project_procedure_capture(TraceSnapshot& snapshot,
   }
 }
 
+void capture_engine_round(TraceSnapshot& trace, const ParallelStepResult& result,
+                          const std::map<std::string, std::string, std::less<>>& active_states,
+                          std::string_view procedure) {
+  auto belongs = [&](std::string_view field) {
+    if (trace.captured_contexts.empty()) return true;
+    return std::any_of(trace.captured_contexts.begin(), trace.captured_contexts.end(),
+                       [&](const std::string& context) {
+                         return context.empty() || field.starts_with(context + ".") ||
+                                (active_states.size() == 1U &&
+                                 active_states.begin()->first == context &&
+                                 field.find('.') == std::string_view::npos);
+                       });
+  };
+  ParallelStepResult captured = result;
+  if (trace.mode == TraceCaptureMode::Projected && !trace.temporal_rule) {
+    std::erase_if(captured.transitions, [&](const StepResult& step) {
+      return !capture_relation_matches(trace, step, procedure);
+    });
+    if (captured.transitions.empty()) return;
+  }
+  const auto outside_capture = [&](const auto& entry) { return !belongs(entry.first); };
+  std::erase_if(captured.state, outside_capture);
+  for (auto& step : captured.transitions) {
+    std::erase_if(step.before_state, outside_capture);
+    std::erase_if(step.state, outside_capture);
+  }
+  trace.rounds.push_back(std::move(captured));
+  trace.final_state = trace.rounds.back().state;
+}
+
 }  // namespace dtessl::internal

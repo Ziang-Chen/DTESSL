@@ -16,6 +16,9 @@ struct CaptureSelection {
   std::vector<CaptureInterval> intervals;
 };
 
+void capture_engine_round(TraceSnapshot& trace, const ParallelStepResult& result,
+                          const std::map<std::string, std::string, std::less<>>& active_states,
+                          std::string_view procedure);
 bool capture_relation_matches(const TraceSnapshot& trace,
                               const StepResult& step,
                               std::string_view procedure);

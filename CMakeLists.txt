@@ -11,6 +11,10 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 add_library(dtessl
   # Let Make start the long-running units while the smaller passes compile.
   src/runtime.cpp
+  src/round_preparation.cpp
+  src/procedure_runtime.cpp
+  src/trace_replay.cpp
+  src/trace_claims.cpp
   src/solver.cpp
   src/semantic_descriptor.cpp
   src/exact_numeric.cpp
@@ -66,7 +70,11 @@ add_library(dtessl
 #   semantics         stable typed relations and Property dispositions
 #   relation_semantics lazy comprehensions, membership and plan cache
 #   relation_algebra  indexed joins, closure and relation properties
-#   runtime           procedure/replay orchestration and slice verification
+#   runtime           engine state, merge, invariant checks and round commit
+#   round_preparation independent route indexes, guards and score selection
+#   procedure_runtime procedure instances, injection and capture snapshots
+#   trace_replay      artifact replay and independent slice verification
+#   trace_claims      claim evaluation against captured and named traces
 #   capture_semantics occurrence/causal/temporal capture selection
 #   trace_semantics   finite trace interpretation
 #   monitor_semantics incremental temporal automata
@@ -522,3 +530,4 @@ if(DTESSL_BUILD_TESTS)
                        PASS_REGULAR_EXPRESSION "^verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
   dtessl_verification_test(concurrent_swap_atomic_bag_counterexample concurrent)
 endif()
+target_precompile_headers(dtessl PRIVATE <dtessl/dtessl.hpp> <algorithm> <functional> <unordered_set>)
