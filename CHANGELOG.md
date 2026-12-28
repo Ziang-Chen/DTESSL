@@ -5,6 +5,15 @@ Semantic Versioning. See `docs/VERSIONING.md`.
 
 ## Unreleased
 
+- Share the lexer, declaration parser, lowering and verification pipeline
+  between `parse` and `analyze_source`. Diagnose an unknown relation inside
+  a conjunction or union at the offending identifier.
+- Split collection, constructor, match and relation inference into private
+  modules. Reuse enclosing type environments for sibling expressions and
+  isolate bindings introduced by quantifiers, selections and match arms.
+- Classify relation operations and properties once for verification,
+  evaluation, backend feature discovery and search plan reporting.
+
 - Store all transition branches in one ordered route table. Share verified
   bindings with candidate selection and keep only the current best proposal
   while still checking every enabled branch for errors.

@@ -11,6 +11,46 @@ Updated: 2026-12-28, Asia/Shanghai
 - Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
 - Stop orders: none
 
+## Third architecture cleanup after v0.4.12
+
+Requested 2026-12-28. Split frontend syntax and lowering before decomposing
+expression inference. Keep reference string matching independent. Require
+the full suite and exhaustive oracle before merging and pushing to main.
+The comparison baseline was `eed03fa`.
+
+- [x] `cd2c78a` separated the grammar from schema, relation, compact and
+  capture lowering. `dtessl.parity_lowering` follows both branches of a
+  union over two rounds in both encodings. It also checks lexical and compact
+  lowering diagnostics. The same probe passed against the original library.
+- [x] `dtessl.parity_missing_relation` reproduced a map lookup exception in
+  the baseline language service. The original CLI printed a library error.
+  The new CLI and parser name the missing factor at line 6, column 10.
+  Analysis reports `DTESSL1002` at the same location.
+- [x] `35a2b7d` split expression inference and consolidated the 15 relation
+  operations and 16 properties. `dtessl.parity_inference_scopes` checks
+  shadowing of a boolean event parameter by integer bindings, plus the
+  location of a nested arithmetic error. It passed against both libraries.
+- [x] Clean macOS arm64 Apple Clang 21 builds with warnings as errors passed
+  82/82 in Release and 82/82 in Debug with ASan and UBSan. Dense IDs and
+  reference strings each covered the same 4,096 models. All five oracle
+  comparisons and the cold/warm agreement check recorded zero differences.
+  The runtime, solver and independent oracle sources remained unchanged.
+- [x] Compared both libraries through one C++ client on 278 inputs (275
+  distinct). The corpus included the 32 examples, line-ending variants,
+  truncations, invalid declarations and test fixtures. Both accepted 115
+  and rejected 163. Highlight classes and ranges, diagnostic codes, messages
+  and positions, features and ordered search plans matched byte-for-byte.
+  The intentional missing-factor correction was checked separately.
+- [x] Ten public headers compiled independently. Re-linking four baseline
+  test executables against the new library passed all 14 invocations. The
+  installed CLI matched baseline status, stdout and stderr in 58 cases.
+  Seven CMake checks passed and all 32 examples produced identical checks.
+- [x] `frontend.cpp` went from 4,648 to 95 lines and `expression_types.cpp`
+  from 846 to 319. Including all new modules, `src/` and `include/` went
+  from 18,617 to 18,557 lines. With identical Release flags, installed CLI
+  size fell from 2,270,504 to 2,250,456 bytes. Static archive size increased
+  from 3,526,672 to 3,849,040 bytes.
+
 ## Second architecture cleanup after v0.4.12
 
 Requested 2026-12-28. Consolidate route storage and candidate preparation

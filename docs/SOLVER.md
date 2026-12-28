@@ -15,11 +15,21 @@ The implementation follows the same stability boundary:
 | File | Ownership | Expected change rate |
 | --- | --- | --- |
 | `internal_ast.hpp` | private typed AST and internal semantic boundaries | medium |
-| `frontend.cpp` | lexer, parser, syntax lowering and diagnostics | high |
+| `frontend.cpp` | shared public entry points and diagnostic classification | low |
+| `lexer.cpp`, `lexer.hpp` | tokens, indentation, offsets and highlighting | medium |
+| `parser.cpp`, `parser.hpp` | declaration order, token cursor and common grammar | medium |
+| `declaration_parser.cpp`, `expression_parser.cpp` | declarations, types, literals, expressions, actions and temporal syntax | high |
+| `state_parser.cpp`, `transition_parser.cpp`, `trace_parser.cpp` | schemas, transition branches, procedures, traces and Claims | high |
+| `compact_parser.cpp` | compact declaration syntax | medium |
+| `lowering.hpp`, `lowering.cpp` | schema expansion, relation composition and distributed captures | medium |
+| `compact_lowering.cpp` | compact state axes, transition families, injections and traces | medium |
 | `verifier.cpp` | pass order, invariant checks, traces and Claims | medium |
 | `verification.hpp` | private pass interfaces | low |
 | `type_system.cpp` | type identity, value checks and finite domains | low |
-| `expression_types.cpp` | expression inference, lexical scope and temporal typing | medium |
+| `inference.hpp`, `expression_types.cpp` | type dispatch, names, operators, lexical scope and temporal typing | medium |
+| `collection_types.cpp` | quantifiers, selection and comprehension bindings | medium |
+| `constructor_types.cpp` | function calls, constructors, records and exhaustive matches | medium |
+| `relation_types.cpp`, `relation_builtins.hpp` | algebra and property typing, shared classification of builtins | medium |
 | `dependency_analysis.cpp` | reads, purity, relation and function graphs, cache eligibility | medium |
 | `action_verifier.cpp` | action ports, named do contracts and route actions | medium |
 | `program_index.cpp` | state IDs, aliases, raw keys, event and route indexes | low |
@@ -38,10 +48,24 @@ The implementation follows the same stability boundary:
 Value ordering and codecs compile without the AST. The private typed program
 uses `embedding.hpp` for its raw key layout. The public `solver.hpp` continues
 to include the embedding API. Only the solver consumes the search interface.
-Parsing and source analysis share the verifier, which checks every initial
-state in the same function and relation environment. Syntax changes lower
-into the existing typed operations. Compact syntax intermediates belong to the
-parser and expire after lowering.
+
+### Parsing and type inference
+
+`parse` and `analyze_source` run the same pipeline. The language service keeps
+token highlights and classifies failures as lexical (`DTESSL1001`), syntax
+or lowering (`DTESSL1002`), or verification (`DTESSL2001`). The parser
+registers each type and state relation as it is declared, so later syntax
+can reference it and the first error follows source order within each pass.
+Lowering consumes declarations independently of the token cursor. Schemas
+and named relation branches expand as they are parsed. Compact declarations
+wait for the complete set of axes and families. Capture aggregation follows
+compact lowering. Only the resulting program reaches verification.
+
+Each inference call borrows the state, event, local and type environments.
+Binders create a local copy for their own scope. Errors keep the innermost
+available source location. Relation typing, evaluation and backend discovery
+use the same operation and property names. Dense ID and reference string
+route matching retain separate lookups.
 
 Predicate evaluation has one typed route. Surface equality/order/membership
 operators (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `~`) lower to the
