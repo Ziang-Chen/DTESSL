@@ -1123,6 +1123,62 @@ class TemporalParser {
   const TypeRegistry& types_;
 };
 
+struct ParsedStateDeclaration {
+  StateSchema schema;
+  std::vector<State> lowered_states;
+};
+
+struct CompactStateDeclaration {
+  std::vector<std::string> names;
+  std::size_t line{0};
+  std::size_t column{0};
+};
+
+struct CompactTransitionDeclaration {
+  struct Update {
+    std::string state;
+    std::string field;
+    ExprPtr value;
+    std::size_t line{0};
+    std::size_t column{0};
+  };
+  std::string family;
+  std::string from;
+  std::string to;
+  std::vector<std::string> from_states;
+  std::vector<std::string> to_states;
+  bool unordered_from{false};
+  bool unordered_to{false};
+  std::vector<Update> updates;
+  ExprPtr condition{make_literal(Value(true))};
+  std::size_t line{0};
+  std::size_t column{0};
+};
+
+struct CompactFieldInitialization {
+  std::string state;
+  std::string field;
+  DataType type;
+  Value value;
+  std::size_t line{0};
+  std::size_t column{0};
+};
+
+struct CompactProcedureDeclaration {
+  std::string name;
+  std::vector<std::string> active_states;
+  std::vector<CompactFieldInitialization> fields;
+  std::string injection;
+  std::size_t line{0};
+  std::size_t column{0};
+};
+
+struct CompactTraceDeclaration {
+  std::string procedure;
+  std::size_t line{0};
+  std::size_t column{0};
+};
+
 class Parser {
  public:
   explicit Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {}
@@ -3902,42 +3958,26 @@ CompactTransitionDeclaration Parser::compact_transition() {
       FlatParser parser(std::move(tokens), types_);
       ExprPtr predicate = parser.expression();
       parser.expect_end();
-      auto leaf = std::make_shared<AnonymousRelationPattern>();
-      leaf->kind = AnonymousRelationPattern::Kind::Predicate;
-      leaf->predicate = predicate;
       result.condition = result.from_states.size() == 1U &&
                                  result.condition->kind == Expr::Kind::Literal &&
                                  result.condition->literal->as_bool()
                              ? predicate
                              : make_binary("and", std::move(result.condition),
                                            predicate);
-      return leaf;
     };
-    std::function<std::shared_ptr<AnonymousRelationPattern>()> pattern_group = [&]() {
-      const std::string open = take().text;
-      const std::string close = open == "<" ? ">" : "}";
-      auto group = std::make_shared<AnonymousRelationPattern>();
-      group->kind = open == "<" ? AnonymousRelationPattern::Kind::Product
-                                  : AnonymousRelationPattern::Kind::Union;
-      if (match(close)) return group;
+    // Lower predicates once, in source order. Only the unordered state
+    // signature is sorted. Nested groups do not need a second syntax tree.
+    const auto pattern_group = [&](const auto& self) -> void {
+      const std::string_view close = take().text == "<" ? ">" : "}";
+      if (match(close)) return;
       do {
-        group->children.push_back(at("<") || at("{")
-                                      ? pattern_group()
-                                      : add_pattern(element_tokens(close)));
+        if (at("<") || at("{")) self(self);
+        else add_pattern(element_tokens(close));
       } while (match(","));
       expect(close);
-      if (group->kind == AnonymousRelationPattern::Kind::Union) {
-        std::sort(group->children.begin(), group->children.end(),
-                  [](const auto& left, const auto& right) {
-                    const std::string left_key = left->predicate ? left->predicate->text : "";
-                    const std::string right_key = right->predicate ? right->predicate->text : "";
-                    return left_key < right_key;
-                  });
-      }
-      return group;
     };
     result.unordered_from = at("{");
-    result.anonymous_relation = pattern_group();
+    pattern_group(pattern_group);
     if (result.unordered_from) {
       std::sort(result.from_states.begin(), result.from_states.end());
     }
@@ -4539,14 +4579,13 @@ std::shared_ptr<Program::Impl> Parser::program() {
               std::move(alternative.lexical_context)});
         }
         if (result->relations.contains(relation.name) ||
-            result->state_relation_templates.contains(relation.name)) {
+            state_relation_templates_.contains(relation.name)) {
           fail(peek(), "duplicate relation declaration");
         }
-        state_relation_templates_.emplace(relation.name, relation);
-        result->state_relation_templates.emplace(relation.name, std::move(relation));
+        state_relation_templates_.emplace(relation.name, std::move(relation));
       } else {
         RelationDeclaration relation = relation_declaration();
-        if (result->state_relation_templates.contains(relation.name) ||
+        if (state_relation_templates_.contains(relation.name) ||
             !result->relations.emplace(relation.name, std::move(relation)).second) {
           fail(peek(), "duplicate relation declaration");
         }
@@ -4595,7 +4634,8 @@ std::shared_ptr<Program::Impl> Parser::program() {
   lower_compact(*result, compact_states, compact_transitions, compact_procedures,
                 compact_traces);
   aggregate_distributed_captures(*result);
-  result->types = types_;
+  result->types = std::move(types_);
+  result->state_relation_templates = std::move(state_relation_templates_);
   return result;
 }
 

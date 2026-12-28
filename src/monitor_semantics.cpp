@@ -132,7 +132,6 @@ std::optional<ClaimMonitorSpec> compile_property_monitor(
   ClaimMonitorSpec spec;
   const TemporalExprPtr property = lower_trace_relation_matches(source);
   if (!property) return std::nullopt;
-  spec.normalized_root = property;
   if (property->kind == TemporalExpr::Kind::Always &&
       is_past_formula(property->left)) {
     spec.goal = MonitorGoal::Always;

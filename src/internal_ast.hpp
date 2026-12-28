@@ -189,13 +189,6 @@ struct Expr {
   bool relation_expression{false};
 };
 
-struct AnonymousRelationPattern {
-  enum class Kind { Predicate, Product, Union };
-  Kind kind{Kind::Predicate};
-  ExprPtr predicate;
-  std::vector<std::shared_ptr<AnonymousRelationPattern>> children;
-};
-
 inline ExprPtr make_literal(Value value, std::size_t line = 0,
                             std::size_t column = 0) {
   auto expr = std::make_shared<Expr>();
@@ -316,11 +309,6 @@ struct StateSchema {
   CaptureBindings captures;
   std::size_t line{0};
   std::size_t column{0};
-};
-
-struct ParsedStateDeclaration {
-  StateSchema schema;
-  std::vector<State> lowered_states;
 };
 
 struct Parameter {
@@ -615,58 +603,6 @@ struct ProcedureDeclaration {
   std::size_t column{0};
 };
 
-struct CompactStateDeclaration {
-  std::vector<std::string> names;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactTransitionDeclaration {
-  struct Update {
-    std::string state;
-    std::string field;
-    ExprPtr value;
-    std::size_t line{0};
-    std::size_t column{0};
-  };
-  std::string family;
-  std::string from;
-  std::string to;
-  std::vector<std::string> from_states;
-  std::vector<std::string> to_states;
-  bool unordered_from{false};
-  bool unordered_to{false};
-  std::shared_ptr<AnonymousRelationPattern> anonymous_relation;
-  std::vector<Update> updates;
-  ExprPtr condition{make_literal(Value(true))};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactFieldInitialization {
-  std::string state;
-  std::string field;
-  DataType type;
-  Value value;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactProcedureDeclaration {
-  std::string name;
-  std::vector<std::string> active_states;
-  std::vector<CompactFieldInitialization> fields;
-  std::string injection;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactTraceDeclaration {
-  std::string procedure;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
 struct RouteStateIndexBucket {
   std::vector<std::string> contexts;
   std::map<std::vector<std::string>, std::vector<std::size_t>> routes;
@@ -949,7 +885,6 @@ struct ClaimMonitorState {
 
 struct ClaimMonitorSpec {
   MonitorGoal goal{MonitorGoal::Point};
-  TemporalExprPtr normalized_root;
   TemporalExprPtr left;
   TemporalExprPtr right;
   std::uint64_t bound{0};
