@@ -1082,6 +1082,7 @@ void usage(std::ostream& out) {
       << "  dtessl descriptor-replay <model.semantic> <Event> [field=value ...]\n"
       << "  dtessl repl [program.dtessl]\n"
       << "  dtessl highlight <program.dtessl>\n"
+      << "  dtessl dependencies <program.dtessl>\n"
       << "  dtessl check <program.dtessl>\n"
       << "  dtessl traces <program.dtessl>\n"
       << "  dtessl procedures <program.dtessl>\n"
@@ -1436,6 +1437,33 @@ int main(int argc, char** argv) {
         std::cout << '\n';
       }
       return verification_exit(verified.status, strict);
+    }
+    if (command == "dependencies") {
+      if (argc != 3) throw dtessl::Error("usage: dtessl dependencies <program.dtessl>");
+      const auto items = dtessl::transition_dependencies(program);
+      const auto array = [](const auto& values) {
+        std::string result = "[";
+        for (const auto& name : values) {
+          if (result.size() > 1) result += ",";
+          result += json_string(name);
+        }
+        return result + "]";
+      };
+      std::cout << "{\"schema\":\"dtessl.dependencies.v1\",\"routes\":[";
+      for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
+        std::vector<std::string> conflicts;
+        for (const auto& other : items) {
+          if (&item != &other && item.conflicts_with(other)) conflicts.push_back(other.path);
+        }
+        if (i) std::cout << ',';
+        std::cout << "{\"path\":" << json_string(item.path)
+                  << ",\"reads\":" << array(item.reads) << ",\"writes\":" << array(item.writes)
+                  << ",\"barriers\":" << array(item.barriers)
+                  << ",\"conflicts\":" << array(conflicts) << '}';
+      }
+      std::cout << "]}\n";
+      return 0;
     }
     if (command == "check") {
       if (argc != 3) throw dtessl::Error("check does not accept event arguments");

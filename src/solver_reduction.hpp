@@ -8,6 +8,8 @@ namespace dtessl::internal {
 
 struct ClaimDeclaration;
 
+std::vector<TransitionDependencies> analyze_dependencies(const Program::Impl& program);
+
 struct ReductionPlan {
   bool requested{false};
   std::set<std::string> movers;

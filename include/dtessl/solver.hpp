@@ -2,6 +2,7 @@
 
 #include "dtessl/embedding.hpp"
 
+#include <set>
 #include <utility>
 
 namespace dtessl {
@@ -19,6 +20,18 @@ enum class SolverExplorationProfile {
   // evaluated against one shared before-snapshot.
   AtomicEventBag,
 };
+
+// Footprints are for explicitly named single-transition scheduling.
+// A barrier is dependent with everything, even when the listed keys differ.
+struct TransitionDependencies {
+  std::string family;
+  std::string path;
+  std::set<std::string> reads, writes;
+  std::set<std::string> barriers;
+  [[nodiscard]] bool conflicts_with(const TransitionDependencies& other) const;
+};
+
+[[nodiscard]] std::vector<TransitionDependencies> transition_dependencies(const Program& program);
 
 struct SolverLimits {
   std::size_t max_embeddings{100000};

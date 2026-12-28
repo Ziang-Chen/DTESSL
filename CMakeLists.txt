@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.13)
+set(DTESSL_VERSION 0.4.14)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -10,6 +10,7 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 
 add_library(dtessl
   src/solver.cpp
+  src/solver_dependencies.cpp
   src/solver_fairness.cpp
   src/solver_reduction.cpp
   src/program_index.cpp
