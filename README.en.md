@@ -26,6 +26,12 @@ availability obligations. Third-party material retains its own terms.
 
 ## Weak memory and scheduling
 
+The [litmus suite](benchmarks/weak_memory/README.md) generates the
+[allowed outcome matrix](benchmarks/weak_memory/results/matrix.md),
+replayable traces and search metrics for SC, TSO, a restricted PSO
+model, AArch64 and RISC-V RVWMO. Enable `DTESSL_BUILD_LITMUS` for
+optional offline checks. Live validation uses herd7 7.59.
+
 The [eleven executable examples](examples/weak_memory/README.md) compare store
 buffers and fences, publication order, forwarding, independent readers and
 flush starvation. The [Solver guide](docs/SOLVER.md#transition-fairness)

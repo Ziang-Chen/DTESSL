@@ -1,5 +1,8 @@
 # 弱内存示例与调度假设
 
+[统一基准库](../../benchmarks/weak_memory/README.md)会运行本目录的全部协议示例。
+另见[五种模型的有限实验矩阵](../../benchmarks/weak_memory/results/matrix.md)。
+
 这些程序把写入、传播和读取分成可单步执行的迁移。每个程序只描述一次有限实验，
 字段初值均为 `false`，表示尚未发生或读到零。默认的 `single-transition` 模式
 每轮执行一个迁移。换成原子批次会改变允许的行为，不能直接套用下表。

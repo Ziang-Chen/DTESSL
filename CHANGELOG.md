@@ -3,6 +3,13 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## Unreleased
+
+- Add an optional weak-memory benchmark covering SC, TSO, restricted PSO,
+  AArch64 and RVWMO. Generate both litmus assembly and native DTESSL
+  models, check observed outcomes with herd7 and two Solver encodings,
+  replay named traces, and compare search and scheduling policies.
+
 ## v0.4.14
 
 - Expose verified route footprints and conservative conflict reports.

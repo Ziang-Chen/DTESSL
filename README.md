@@ -43,6 +43,11 @@ LICENSE file; see [licensing scope and historical grant](LICENSING.md).
 
 ## 弱内存与模型检查
 
+[统一 Litmus Test 基准库](benchmarks/weak_memory/README.md)提供 SC、TSO、PSO、
+AArch64 和 RISC-V RVWMO 的[允许结果矩阵](benchmarks/weak_memory/results/matrix.md)、
+[可回放轨迹](benchmarks/weak_memory/results/evidence.yaml)和约简对照。
+清单可直接编辑，支持 herd7 实时核对和离线快照复测。
+
 [11 个弱内存示例](examples/weak_memory/README.md)可直接对照写缓冲、屏障、消息传递、
 写入转发和独立读者的观察顺序。默认采用完整搜索，无调度公平性假设。
 `--weak-fair=Flush` 和 `--strong-fair=Flush` 分别要求持续可执行、反复可执行的刷写

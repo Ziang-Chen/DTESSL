@@ -8,7 +8,7 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.14` solver, followed by a standalone litmus benchmark
+- Current target: post-`v0.4.14` standalone litmus benchmark
 - Stop orders: none
 
 ## v0.4.14 and litmus benchmark
@@ -31,9 +31,24 @@ regression and exhaustive parity before integration.
   and 216 deadlocks validated with the other encoding). The extra CLI
   diamond check passed in all three builds. Static POR retains both writes
   and DPOR checks that they commute, reducing four states to three.
-- [ ] Validate, merge, push and report v0.4.14 before building the suite.
-- [ ] Unify SC, TSO, PSO, Arm and RVWMO inputs and generate allowed outcomes,
-  replayable evidence and comparisons of reduction and scheduling choices.
+- [x] Published `v0.4.14` on `73bbaea` after all three configurations
+  passed again on main. Remote branch and peeled tag matched. Solver
+  results were reported before adding the benchmark.
+- [x] [Litmus benchmark](../benchmarks/weak_memory/README.md) on top of
+  the tag. The 14 tests give 70 test/model pairs. Of 440 register
+  observations, 383 are allowed and 57 forbidden. Dense and reference
+  dispatch matched the live herd7 7.59 sets for SC, TSO, restricted PSO,
+  AArch64 and RVWMO. All 383 named traces replayed and produced the
+  expected register values. The optional Release build passed 97/97
+  including snapshot parity. A repeated live run matched all four reports.
+- [x] The [generated matrix](../benchmarks/weak_memory/results/matrix.md)
+  compares like-for-like cohorts. Full versus DPOR over 70 targets
+  stored 2,672 vs 2,640 states and 3,958 vs 3,702 edges with 1,493 probes.
+  Static POR made no change on that cohort. For the 35 symmetric targets
+  full versus DPOR plus group stored 1,770 vs 1,020 states and 2,783 vs
+  1,312 edges. Weak and strong fairness preserved finite target outcomes.
+  Infinite polling showed different weak and strong results. The suite
+  uses finite single-writer projections. No hardware or timing claims.
 
 ## v0.4.13
 

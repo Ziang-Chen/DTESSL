@@ -1,0 +1,1204 @@
+metadata:
+  schema: 1
+  dtessl: dtessl v0.4.14
+  suite_sha256: cf3a75a2eb682d5321aee31ab787d7df04c0c7c3dfaeba0d3d503a57542d6753
+  protocols:
+    sb_sc: b511ea05f773fbd47afdeff44dc839b3198d3d25ca25163b41e2f8e90d97bcf9
+    sb_buffered: 190ec9e76e3dbdd48d09309cb941b7b47509b91f344e446ab74ac1dfc264fb93
+    sb_fenced: 3a46e93a7a150a503c369fbbdc335f45456eba98691e9ac2170edebc41737069
+    mp_fifo: ac12b5623e2a2dc25e32952c5bb89a2fcd6a673ef86aed2c8ead3115dae60e92
+    mp_relaxed: 8c2c6515b988d2d71466461ddf78c7cc4e1e686bfbe86a7db68925bc9b5daa7e
+    iriw_shared: 19e909803f3d846e3d5452b2e7bdde67196095349a93abdb1f8273f0d841bd44
+    iriw_split: f0253445b6939bd5b50dda098d10bb7beafa1cadacb5e769e5c8b1d414ab3382
+    forwarding: cd7b5fbf3a584b99363c01bf33a0baf4bbf5d9626dbc8cfa650aebb14487d66c
+    flush_continuous: 5ba5e2b42f115df7ccb27496897b44320a7300ba521b01963274eef820dbf641
+    flush_intermittent: bd947f3b31c3974d3ccc1db790b9f19f7f2284ca611c048c387b007f77362808
+    flush_three: b54e6eca024bb437ce9216ce70a09fafc3676a45107c5e83620d63892b7d09f5
+  herd7: '7.59'
+  models:
+    SC:
+      cat: sc.cat
+      sha256: fdca7a72f4c015a9763b339ddfda789a44c2f569cb64cb84e44143406eab3dd1
+    TSO:
+      cat: x86tso.cat
+      sha256: 1786534851234cb9cc8f8067e4c403afe817f6272349bff3ea9a81fdf136dd01
+    PSO:
+      cat: pso.cat
+      sha256: d17f33f1a329cf69702137376cf3313388d2c1b1f0c136793d806cc71437318e
+    ARM:
+      cat: aarch64.cat
+      sha256: c5040e8b7de20a68d9e0ee67e950013d85c1747fd63983faf9ce830651cfef1b
+    RVWMO:
+      cat: riscv.cat
+      sha256: 7a579ee7cf4c33d3ab80ddf517e6f0b71fb427b624c92287e4e7284d962d2260
+tests:
+  SB:
+    SC:
+      litmus_sha256: 60fb9a0ebcf117a83dc969f16d17e1aca1fbaf179a15953827064f965c88aa93
+      source_sha256: 3c042fb92955051ba007a0fdfffc684928442ac07f7ac7a20f7000f7cc65b404
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P1I1_Rx P0I0_Wx P0I1_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    TSO:
+      litmus_sha256: 60fb9a0ebcf117a83dc969f16d17e1aca1fbaf179a15953827064f965c88aa93
+      source_sha256: d2e75f7729a74fe9a23706bab1dfbfd199b6f3f71e6b6ff210cb68053d40c19d
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    PSO:
+      litmus_sha256: 60fb9a0ebcf117a83dc969f16d17e1aca1fbaf179a15953827064f965c88aa93
+      source_sha256: b49f7f28416f1956ae1fc514ac93d72ccb8f8784452b8f8e4901f9eb81e50205
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    ARM:
+      litmus_sha256: ee36d2109243b8c71d6f2e35c6fbfc87bfadff24be620db92e71d8f751191f51
+      source_sha256: 5144bfde9118e564539a9eddc5a01dd903ea171709f25849f3523f6f79806932
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    RVWMO:
+      litmus_sha256: 121dd7adf8db0ea64400ad0f131b8a7fe0b5ee1e2af9e4cbe69a3fbdd475172f
+      source_sha256: 910c4185625a83ad56e7afe80b29ae0a9bf61f67a07f022cd1243571a85c7179
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+  SB-fence:
+    SC:
+      litmus_sha256: d6ad36d0eb2977fe53ceaf3fd815e7b2c628854fac7dd4d798a55da9757154b9
+      source_sha256: 59e48f4e674304698bcbdcf63e8a39c5b0bf6a6b61ee247da52f7bd1bbbe1809
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I2_Ry P1I0_Wy P1I2_Rx Finish
+        '10': P1I0_Wy P1I2_Rx P0I0_Wx P0I2_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I2_Ry P1I2_Rx Finish
+    TSO:
+      litmus_sha256: d6ad36d0eb2977fe53ceaf3fd815e7b2c628854fac7dd4d798a55da9757154b9
+      source_sha256: b177a60ccc91ef818ff91a2bb7c481a53c0477eabeea32d3e62492b2dbe451db
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I2_Ry P1I0_Wy P1I2_Rx Finish
+        '10': P1I0_Wy P1I2_Rx P0I0_Wx P0I2_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I2_Ry P1I2_Rx Finish
+    PSO:
+      litmus_sha256: d6ad36d0eb2977fe53ceaf3fd815e7b2c628854fac7dd4d798a55da9757154b9
+      source_sha256: 9f01f311f92b462d561b306802dadbbfdb258350ff8f1f6740a290f2a6e7fe94
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I2_Ry P1I0_Wy P1I2_Rx Finish
+        '10': P1I0_Wy P1I2_Rx P0I0_Wx P0I2_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I2_Ry P1I2_Rx Finish
+    ARM:
+      litmus_sha256: 0f4987cc80fe30962488bc4865476338caa212b9f26cf4a49abe89ab604b2a85
+      source_sha256: c4155d71f4877bd8ef53bbcbbdd0a61b2f7ff4b8abdc84a26fc45dcbc7af6ae9
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I2_Ry P1I0_Wy P1I2_Rx Finish
+        '10': P1I0_Wy P1I2_Rx P0I0_Wx P0I2_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I2_Ry P1I2_Rx Finish
+    RVWMO:
+      litmus_sha256: ab64a42aff5ea0631e324b95cd425db8fe39b8648b925256753e35cf82c5c8a2
+      source_sha256: 2e8636a921fca51a5ca296119e88e1701397895b3fd0e3009fb1a287d2ad0a1d
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I2_Ry P1I0_Wy P1I2_Rx Finish
+        '10': P1I0_Wy P1I2_Rx P0I0_Wx P0I2_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I2_Ry P1I2_Rx Finish
+  SB-RA:
+    SC:
+      litmus_sha256: d7c841e4b6eef8d3d1e0f8aed465feb465379e509b2e21199d785bffff235e5c
+      source_sha256: 98ce14b2a74b1636aa0b124b9305700db6cd4a93640ce43fbf44e5f186265911
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P1I1_Rx P0I0_Wx P0I1_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    TSO:
+      litmus_sha256: d7c841e4b6eef8d3d1e0f8aed465feb465379e509b2e21199d785bffff235e5c
+      source_sha256: c21b535f7d2c51643aa1573d077da6a8fe908dc2d2efdffe5be132ddbcd29815
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    PSO:
+      litmus_sha256: 5ab32dcb480624587212d307ea7bcbb8d014fcd6f150b002d1193135efab45a6
+      source_sha256: 3ac3749c99cc9fcae31ec8c2a5ec13118240711ba72d6f8ef7ae72f08b8e7a65
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    ARM:
+      litmus_sha256: c413b517550064b34db31d3ab0a63c3bdfe5fe59b1c93cbac0adec57757da270
+      source_sha256: b6596300f8538c5e8b15b07b1c46be2b1961c8aae95d311f4de4c1e83b76539e
+      herd7:
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P1I1_Rx P0I0_Wx P0I1_Ry Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+    RVWMO:
+      litmus_sha256: c8068bed23c3b991026c54d66c13b3094a04c87db08b14ea8ca02c5ee980f026
+      source_sha256: 5b19253c8678734c5015159e002f3d39bbbaae3639cc276acd3f44e0360c88c2
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I1_Ry P1I0_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P0I1_Ry P1I0_Wy P1I1_Rx Finish
+        '10': P1I0_Wy P0I1_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P1I0_Wy P0I1_Ry P1I1_Rx Finish
+  MP:
+    SC:
+      litmus_sha256: 39958be3f29cfe3815495f795e32096642b14bc056751834e4e6d6e5b6f82ea5
+      source_sha256: 87773caeebcae61ddc523ccbfc6f5ddbe60357b5d6cb871afb75d28f54cacac0
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    TSO:
+      litmus_sha256: 39958be3f29cfe3815495f795e32096642b14bc056751834e4e6d6e5b6f82ea5
+      source_sha256: f9ee7680e606fa95b0389e1fe38058d59388fe9b1d7ef66544dfa7c5a015372b
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    PSO:
+      litmus_sha256: 39958be3f29cfe3815495f795e32096642b14bc056751834e4e6d6e5b6f82ea5
+      source_sha256: c4d0ef809d2f2b04c9f80db8023715517d0d2b9b7318359437415b3282085611
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P0I1_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '10': P0I1_Wy P1I0_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    ARM:
+      litmus_sha256: a75ac1aa2806cef0abcb44ba56e8707b8e59ab7671dee52ecff6e403aa76533c
+      source_sha256: 134c1e147370d595e50ff1bc90d0c1d72b11516a584f5bd84b8781297ded06cc
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P0I1_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '10': P0I1_Wy P1I0_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    RVWMO:
+      litmus_sha256: bcffeda1fd1621ebc31780021e5a3c6c99ba0298afd1fa877712fe72ae9b9d61
+      source_sha256: 3d9255b342df5699d7580b98145d4b1c70d57c7be7e8827fe8ae7d5ef352a8ee
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P0I1_Wy P1I1_Rx P0I0_Wx Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '10': P0I1_Wy P1I0_Ry P1I1_Rx P0I0_Wx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+  MP-writer:
+    SC:
+      litmus_sha256: d31884fe4da4075131e027e75ef66ea71e16321a9fd1c7bf458602b00bf803e2
+      source_sha256: 489e86397cf4e7b7db56736ee8181d0ec544100968e4d9b4b00a3a185693d82d
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I1_Rx Finish
+    TSO:
+      litmus_sha256: d31884fe4da4075131e027e75ef66ea71e16321a9fd1c7bf458602b00bf803e2
+      source_sha256: fe11fa2335a40135aa5656520fc9c93f13daf29ede0b97bd6b144136e6b130d6
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I1_Rx Finish
+    PSO:
+      litmus_sha256: d31884fe4da4075131e027e75ef66ea71e16321a9fd1c7bf458602b00bf803e2
+      source_sha256: ede0b6751632bfe2b781560de8bf3d692885c1b5a6e6852769dcd9f9ba3c20d4
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I1_Rx Finish
+    ARM:
+      litmus_sha256: 27920a8c0e30e4ba83add6cd6c528169b974076daf95d6acbbbd64e0b2796109
+      source_sha256: 8d04aa9271a2749614c77b206607c92944cf51be4303de5763838c2428a1a6cb
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I1_Rx Finish
+        '10': P1I1_Rx P0I0_Wx P0I2_Wy P1I0_Ry Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I1_Rx Finish
+    RVWMO:
+      litmus_sha256: 33371de86ad9e9d34b6290cc2e928e925a75f76aa3fabe05778e578052f4ae0b
+      source_sha256: fdd0da185b14f3fe8b0680a191648f5e672c48aca676cb9cd0300c2d68ca79da
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I1_Rx Finish
+        '10': P1I1_Rx P0I0_Wx P0I2_Wy P1I0_Ry Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I1_Rx Finish
+  MP-fence:
+    SC:
+      litmus_sha256: 53e885f48cd3a47775f0fc3e590193544bc2aea9c191e5f9dafb9db2f5502fd0
+      source_sha256: a599a7e81d3f9e70c9243a95c2beec07d312178efbee6729b7abf15b1a1358e8
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I2_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I2_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I2_Rx Finish
+    TSO:
+      litmus_sha256: 53e885f48cd3a47775f0fc3e590193544bc2aea9c191e5f9dafb9db2f5502fd0
+      source_sha256: dbfd0dfc9e593646572b8fedeafb833b22c5325061e28bb3c025de9a143657b1
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I2_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I2_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I2_Rx Finish
+    PSO:
+      litmus_sha256: 53e885f48cd3a47775f0fc3e590193544bc2aea9c191e5f9dafb9db2f5502fd0
+      source_sha256: 0f0ffb79ee29d3df2b80079537b5250b8fe78a2ed7cf5b569cf84633270e5bfa
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I2_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I2_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I2_Rx Finish
+    ARM:
+      litmus_sha256: b25b7fb3ab545c44be42555eab516a81ca692df81171dd566329b3cf16dadfd3
+      source_sha256: 55748a098b9244d20414207ec0152e226a86694e1aec8b802b1ff399c440f6c9
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I2_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I2_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I2_Rx Finish
+    RVWMO:
+      litmus_sha256: eb8400301ecee50fd71dd159b9f1fd3b3dfb61d3aec191e8fd5d83faf593481b
+      source_sha256: e5c5ee674c4f6f50f39c66786d1cb9d11e8205efd67525963ce2a11fbd5d4644
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I2_Rx P0I0_Wx P0I2_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I2_Wy P1I2_Rx Finish
+        '11': P0I0_Wx P0I2_Wy P1I0_Ry P1I2_Rx Finish
+  MP-RA:
+    SC:
+      litmus_sha256: debdcbc574fb3052638107fb7808beb8879dd6e2faef425050a12c0ed78ae36b
+      source_sha256: b56c4311535e5ad39df7bee2b1b58e42fdf8e3c48e029d320649797faa03275a
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    TSO:
+      litmus_sha256: debdcbc574fb3052638107fb7808beb8879dd6e2faef425050a12c0ed78ae36b
+      source_sha256: d0605dc3a593261a57005b7f6652d6e704edee59c54aee4b02a352d8d7fbe073
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    PSO:
+      litmus_sha256: 1df0ff9ac33704c60f1547cbc3c3e5682de187954e04b8978f08ce245e37be9e
+      source_sha256: 41adddc5f5d4753b3c1ed0daaa655f88b314c6f9f8aabfe9c2ee55c8d8325780
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    ARM:
+      litmus_sha256: 2af6b601ec0233fce2eacc87f90567fb4dcc3c74be457ae6e693e41fc566c712
+      source_sha256: 878f25783798cb5443a210aaa611a71572a4181783f89eb6d89edb07b4746696
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+    RVWMO:
+      litmus_sha256: 2d33052d5f6ab31f996f2cd235cc3f8c7cbe107e50918ff29e351ba0662d1923
+      source_sha256: dbb305cc222fc729c06714b1e9f0f743318e225773fd4997e4f5c58e858d67bc
+      herd7:
+      - '00'
+      - '01'
+      - '11'
+      dtessl:
+        '00': P1I0_Ry P1I1_Rx P0I0_Wx P0I1_Wy Finish
+        '01': P0I0_Wx P1I0_Ry P0I1_Wy P1I1_Rx Finish
+        '11': P0I0_Wx P0I1_Wy P1I0_Ry P1I1_Rx Finish
+  LB:
+    SC:
+      litmus_sha256: d0ab5a8a52b330956072889db0c8bd998acec878acaa1d42219301595f203469
+      source_sha256: ab6dc6ef780247ca090574a00d884825c1bb712bab788479925fc0ab380a1340
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I1_Wx P1I1_Wy Finish
+        '01': P0I0_Ry P0I1_Wx P1I0_Rx P1I1_Wy Finish
+        '10': P1I0_Rx P1I1_Wy P0I0_Ry P0I1_Wx Finish
+    TSO:
+      litmus_sha256: d0ab5a8a52b330956072889db0c8bd998acec878acaa1d42219301595f203469
+      source_sha256: 74afb50c3d22aabd2a983cddf9f4a414e7f18b54b40eb458e8b220130938070d
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I1_Wx P1I1_Wy Finish
+        '01': P0I0_Ry P0I1_Wx P1I0_Rx P1I1_Wy Finish
+        '10': P1I0_Rx P1I1_Wy P0I0_Ry P0I1_Wx Finish
+    PSO:
+      litmus_sha256: d0ab5a8a52b330956072889db0c8bd998acec878acaa1d42219301595f203469
+      source_sha256: 1e9b58d9e0dd791840a7e8c3d2df59cea0dc62f30042c1ad982250550dc39619
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I1_Wx P1I1_Wy Finish
+        '01': P0I0_Ry P0I1_Wx P1I0_Rx P1I1_Wy Finish
+        '10': P1I0_Rx P1I1_Wy P0I0_Ry P0I1_Wx Finish
+    ARM:
+      litmus_sha256: d7afee67e3bea0ef5435835837b7958f90bdd1d49db471fad06ab4f1f31f9f03
+      source_sha256: 9d0dd51650488aad7bf234e8ae203864ae66b2b26051619d0f444446c1668633
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I1_Wx P1I1_Wy Finish
+        '01': P0I0_Ry P0I1_Wx P1I0_Rx P1I1_Wy Finish
+        '10': P1I0_Rx P0I1_Wx P1I1_Wy P0I0_Ry Finish
+        '11': P0I1_Wx P1I0_Rx P1I1_Wy P0I0_Ry Finish
+    RVWMO:
+      litmus_sha256: 9564d710361478df66f3145337c8f0ffc1ba41295d67ea5d3aad6f5faf9bc0d0
+      source_sha256: 056ea39d3cae04a4349c64261ab5882cc36e40a122a594e332e8980873d17b40
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      - '11'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I1_Wx P1I1_Wy Finish
+        '01': P0I0_Ry P0I1_Wx P1I0_Rx P1I1_Wy Finish
+        '10': P1I0_Rx P0I1_Wx P1I1_Wy P0I0_Ry Finish
+        '11': P0I1_Wx P1I0_Rx P1I1_Wy P0I0_Ry Finish
+  LB-fence:
+    SC:
+      litmus_sha256: b3e9d00476d58a3dd7d362e34c23d23e59d2777eb97e238e37ae32e9a599c8ff
+      source_sha256: 4b88148e7ab840f1d94bb64c84eec23d326d194045eb0cca6762ca7158809b08
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I2_Wx P1I2_Wy Finish
+        '01': P0I0_Ry P0I2_Wx P1I0_Rx P1I2_Wy Finish
+        '10': P1I0_Rx P1I2_Wy P0I0_Ry P0I2_Wx Finish
+    TSO:
+      litmus_sha256: b3e9d00476d58a3dd7d362e34c23d23e59d2777eb97e238e37ae32e9a599c8ff
+      source_sha256: 697d5d58978f243c2d64af147396a4947b80af23c3b75f73bc2e3c4104a71535
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I2_Wx P1I2_Wy Finish
+        '01': P0I0_Ry P0I2_Wx P1I0_Rx P1I2_Wy Finish
+        '10': P1I0_Rx P1I2_Wy P0I0_Ry P0I2_Wx Finish
+    PSO:
+      litmus_sha256: b3e9d00476d58a3dd7d362e34c23d23e59d2777eb97e238e37ae32e9a599c8ff
+      source_sha256: 9909ff42b99354ca857ba1396f0cf5ccaac856bbe08e8d86c11398e1c4ee110d
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I2_Wx P1I2_Wy Finish
+        '01': P0I0_Ry P0I2_Wx P1I0_Rx P1I2_Wy Finish
+        '10': P1I0_Rx P1I2_Wy P0I0_Ry P0I2_Wx Finish
+    ARM:
+      litmus_sha256: 12db9514944bfa5b4f1930e6bf1698b9be5ad689879d2cc58422603748634c10
+      source_sha256: f6e7c15421be01f0d5a512bc2cfa094c4ccab086659bbc801d3d7eeedf36fae0
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I2_Wx P1I2_Wy Finish
+        '01': P0I0_Ry P0I2_Wx P1I0_Rx P1I2_Wy Finish
+        '10': P1I0_Rx P1I2_Wy P0I0_Ry P0I2_Wx Finish
+    RVWMO:
+      litmus_sha256: f400464a35424b3f3098ebcbaba7a03dda49d7bf56c14bebcae4b2cc715d36f8
+      source_sha256: 7278cf1dc6d89252cf0e216b5d946ac12bf1ced500906f5afff64b1e3d62cd0c
+      herd7:
+      - '00'
+      - '01'
+      - '10'
+      dtessl:
+        '00': P0I0_Ry P1I0_Rx P0I2_Wx P1I2_Wy Finish
+        '01': P0I0_Ry P0I2_Wx P1I0_Rx P1I2_Wy Finish
+        '10': P1I0_Rx P1I2_Wy P0I0_Ry P0I2_Wx Finish
+  IRIW:
+    SC:
+      litmus_sha256: 4a980077e61b016a4b29cc5cfd72980a77a0df084b78b0b29374dbc92b4a72d8
+      source_sha256: a3b7975cd9088f07b9fb46c1cdffbd9338fdaa53fa8091062111849440113f41
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '0010': P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+        '1000': P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+    TSO:
+      litmus_sha256: 4a980077e61b016a4b29cc5cfd72980a77a0df084b78b0b29374dbc92b4a72d8
+      source_sha256: 8b453fa93acf46f3d820b58f3618977302916752e7512d6d0279bd666d0e6d00
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '0010': P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+        '1000': P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+    PSO:
+      litmus_sha256: 4a980077e61b016a4b29cc5cfd72980a77a0df084b78b0b29374dbc92b4a72d8
+      source_sha256: dd22979d44788ac18e075239385dc7af04bf9e11fb649bc1be3e16e6b5c28f57
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '0010': P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+        '1000': P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx P2I1_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+    ARM:
+      litmus_sha256: d2d84de65e4807612fa2a6b2515200f0980374baf0a43db9ba1007b75992ca4d
+      source_sha256: a9ef5c6fef85b291586a6953c8a9c0bc08aa1522d5721eadc54fc5e396622c60
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1010'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '0010': P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+        '1000': P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1001': P0I0_Wx P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '1010': P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '1110': P1I0_Wy P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+    RVWMO:
+      litmus_sha256: f7c29483c2eac2691bcc76ee2abe930932ae03a26c01f251133d56ca1817a8a6
+      source_sha256: 1d118b68e4bfcf5fa7ed8c13959036956ba8e4a67ddfdfd34176fa84ab1961a6
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1010'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '0010': P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+        '1000': P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1001': P0I0_Wx P2I0_Rx P2I1_Ry P3I0_Ry P1I0_Wy P3I1_Rx Finish
+        '1010': P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I1_Ry P1I0_Wy P3I0_Ry P3I1_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I1_Ry P3I1_Rx Finish
+        '1110': P1I0_Wy P2I1_Ry P3I0_Ry P3I1_Rx P0I0_Wx P2I0_Rx Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I1_Ry P3I0_Ry P3I1_Rx Finish
+  IRIW-fence:
+    SC:
+      litmus_sha256: 25c749e401a265b4ba214db571963842c59ba36e075b47de9e3b1643d303808e
+      source_sha256: 890f67496cc188e3d2a01b8379e304ddfb8fdec1b70ec91a9b6c4ef0838baafa
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '0010': P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+        '1000': P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+    TSO:
+      litmus_sha256: 25c749e401a265b4ba214db571963842c59ba36e075b47de9e3b1643d303808e
+      source_sha256: e72f8b275d5adb3ab497589170fe68560b5f19fc28408c52ad7b3ed3b2f25ed1
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '0010': P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+        '1000': P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+    PSO:
+      litmus_sha256: 25c749e401a265b4ba214db571963842c59ba36e075b47de9e3b1643d303808e
+      source_sha256: be705cfb9480803eed908078e527f08bac807f4ed51ae7012f9b799f089980c3
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '0010': P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+        '1000': P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+    ARM:
+      litmus_sha256: e69e7d009bcd1e2273fad10fea403a7047e9953b05614e0996563754f9cc6509
+      source_sha256: 5302ee643a473191654177fee44b1b84a3db6e5fa89f814b6872c4338fc52ca3
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '0010': P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+        '1000': P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+    RVWMO:
+      litmus_sha256: 90923a714557d25d02c02a83116109254e11191a5fc0b23bfe1b60092f7c827a
+      source_sha256: 294f19d7582795204ca335aa0245c20ee6b8f5a5182dd22ccd6fefbdd4b7b4fa
+      herd7:
+      - '0000'
+      - '0001'
+      - '0010'
+      - '0011'
+      - '0100'
+      - '0101'
+      - '0110'
+      - '0111'
+      - '1000'
+      - '1001'
+      - '1011'
+      - '1100'
+      - '1101'
+      - '1110'
+      - '1111'
+      dtessl:
+        '0000': P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx Finish
+        '0001': P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '0010': P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0011': P2I0_Rx P0I0_Wx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '0100': P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx P0I0_Wx Finish
+        '0101': P2I0_Rx P0I0_Wx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '0110': P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx P0I0_Wx Finish
+        '0111': P1I0_Wy P2I0_Rx P0I0_Wx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+        '1000': P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy Finish
+        '1001': P0I0_Wx P2I0_Rx P2I2_Ry P3I0_Ry P1I0_Wy P3I2_Rx Finish
+        '1011': P0I0_Wx P2I0_Rx P2I2_Ry P1I0_Wy P3I0_Ry P3I2_Rx Finish
+        '1100': P3I0_Ry P1I0_Wy P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1101': P0I0_Wx P2I0_Rx P3I0_Ry P1I0_Wy P2I2_Ry P3I2_Rx Finish
+        '1110': P1I0_Wy P3I0_Ry P3I2_Rx P0I0_Wx P2I0_Rx P2I2_Ry Finish
+        '1111': P0I0_Wx P1I0_Wy P2I0_Rx P2I2_Ry P3I0_Ry P3I2_Rx Finish
+  WRC:
+    SC:
+      litmus_sha256: 6662ae73eb18936f3c5e40e06efb6ec881f0e08f3743cdafc76f2909110bd079
+      source_sha256: a85215a5e4d9d2ea9ef22005291c3a453691aee4bb818a768c97bd23f19c7586
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '010': P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+        '100': P2I0_Ry P2I1_Rx P0I0_Wx P1I0_Rx P1I1_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+    TSO:
+      litmus_sha256: 6662ae73eb18936f3c5e40e06efb6ec881f0e08f3743cdafc76f2909110bd079
+      source_sha256: 23e3db23dc0b2450538d59d99d601e0e9a4bddf96540232e3db76006e342a896
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '010': P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+        '100': P2I0_Ry P2I1_Rx P0I0_Wx P1I0_Rx P1I1_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+    PSO:
+      litmus_sha256: 6662ae73eb18936f3c5e40e06efb6ec881f0e08f3743cdafc76f2909110bd079
+      source_sha256: 65f3892a5408da641977dcda00f300a5fdf8b0ccd7c88d1f8a0133ed0fdbf615
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '010': P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+        '100': P2I0_Ry P2I1_Rx P0I0_Wx P1I0_Rx P1I1_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+    ARM:
+      litmus_sha256: 8bab1cf5423a5ff5016bd016d9c09ac59ee4009cad9a1a0e1a2d1d05ac80b036
+      source_sha256: e179e3a9069330b6f503557de7115e2c30ba3ff38b42c7ecdc4efb51089f306f
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '110'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '010': P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+        '100': P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx P1I0_Rx Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '110': P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx P1I0_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+    RVWMO:
+      litmus_sha256: 38407b883274b48e110134610ec32fb1e6cc890fc757563b7ec906080a4d02d9
+      source_sha256: 326becd53bbba4d778c536a4dac16d6e9807866743a1300f8e40f086931e4854
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '110'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '010': P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+        '100': P2I0_Ry P1I1_Wy P2I1_Rx P0I0_Wx P1I0_Rx Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I1_Wy P2I1_Rx Finish
+        '110': P1I1_Wy P2I0_Ry P2I1_Rx P0I0_Wx P1I0_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I1_Wy P2I0_Ry P2I1_Rx Finish
+  WRC-fence:
+    SC:
+      litmus_sha256: c859ab3c7f1588f6d4d55d47cd13f6ead0a97303470d7d731b5e1e8fcd356e38
+      source_sha256: 04ae1aae88203bc1bd4678f5872ca89254da0fd73b8e8c8140e4e666b115c3ba
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '010': P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+        '100': P2I0_Ry P2I2_Rx P0I0_Wx P1I0_Rx P1I2_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+    TSO:
+      litmus_sha256: c859ab3c7f1588f6d4d55d47cd13f6ead0a97303470d7d731b5e1e8fcd356e38
+      source_sha256: 7d3b8900663f10b745aeb9a5981157fe98100945e3c65a92dc70bd6b2a351b9d
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '010': P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+        '100': P2I0_Ry P2I2_Rx P0I0_Wx P1I0_Rx P1I2_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+    PSO:
+      litmus_sha256: c859ab3c7f1588f6d4d55d47cd13f6ead0a97303470d7d731b5e1e8fcd356e38
+      source_sha256: fb43782eaec607c3f204e163e60195ecb1e2e34f106f0cef0d6d4f55656ab2de
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '010': P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+        '100': P2I0_Ry P2I2_Rx P0I0_Wx P1I0_Rx P1I2_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+    ARM:
+      litmus_sha256: 2cedce836db5e0abfb6e722857eb1eee43896be6b7a2a0d45c4da5580c7867ca
+      source_sha256: ee27440de5b529cb97118bdc3de4c6e2a66666ed4e9e82d6b5f03d1535ff4081
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '010': P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+        '100': P2I0_Ry P2I2_Rx P0I0_Wx P1I0_Rx P1I2_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+    RVWMO:
+      litmus_sha256: c8565cb7cb4958f3677ed477ee00c7e998772688939cc07f55908bda64d103e7
+      source_sha256: a86970a47756cc9ca6a12c2b7c95b86986e52e4804e0768642e396d5ebb0114a
+      herd7:
+      - '000'
+      - '001'
+      - '010'
+      - '011'
+      - '100'
+      - '101'
+      - '111'
+      dtessl:
+        '000': P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx P0I0_Wx Finish
+        '001': P1I0_Rx P0I0_Wx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '010': P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx P0I0_Wx Finish
+        '011': P1I0_Rx P0I0_Wx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+        '100': P2I0_Ry P2I2_Rx P0I0_Wx P1I0_Rx P1I2_Wy Finish
+        '101': P0I0_Wx P1I0_Rx P2I0_Ry P1I2_Wy P2I2_Rx Finish
+        '111': P0I0_Wx P1I0_Rx P1I2_Wy P2I0_Ry P2I2_Rx Finish
+  Forward:
+    SC:
+      litmus_sha256: ede8896a6801065b407187af076b717936ff42ebcb68f5c2dd931b2db3cb305c
+      source_sha256: c757388642e5e16f97f643b1a34aea211368fd4d40d957a6f734c26b39ef71ec
+      herd7:
+      - '10'
+      - '11'
+      dtessl:
+        '10': P1I0_Rx P0I0_Wx P0I1_Rx Finish
+        '11': P0I0_Wx P0I1_Rx P1I0_Rx Finish
+    TSO:
+      litmus_sha256: ede8896a6801065b407187af076b717936ff42ebcb68f5c2dd931b2db3cb305c
+      source_sha256: fd272fca2e6a2567073d3f354c7d2537a229062b79c912097550dd695107f385
+      herd7:
+      - '10'
+      - '11'
+      dtessl:
+        '10': P1I0_Rx P0I0_Wx P0I1_Rx Finish
+        '11': P0I0_Wx P0I1_Rx P1I0_Rx Finish
+    PSO:
+      litmus_sha256: ede8896a6801065b407187af076b717936ff42ebcb68f5c2dd931b2db3cb305c
+      source_sha256: df92dc8f6b07d53a65cd394248785c52b639ad760bd923ecdbb7d880d9372080
+      herd7:
+      - '10'
+      - '11'
+      dtessl:
+        '10': P1I0_Rx P0I0_Wx P0I1_Rx Finish
+        '11': P0I0_Wx P0I1_Rx P1I0_Rx Finish
+    ARM:
+      litmus_sha256: b6618efcca0263e0c96f6f9fed7629818bfd391037eecb3e531d1a562e61b7c9
+      source_sha256: 791668ab1ec47ad5bbff20a67f3306a043f199b7e641a1148d93ccff02f7f546
+      herd7:
+      - '10'
+      - '11'
+      dtessl:
+        '10': P1I0_Rx P0I0_Wx P0I1_Rx Finish
+        '11': P0I0_Wx P0I1_Rx P1I0_Rx Finish
+    RVWMO:
+      litmus_sha256: 371573db5a95c8ca680bf73fd8173f585a2e0542f25e10865511440f36a4e368
+      source_sha256: e7d211871d02c9089ee697333bbcb82433bd494f9d4e2954b86015c3656d019c
+      herd7:
+      - '10'
+      - '11'
+      dtessl:
+        '10': P1I0_Rx P0I0_Wx P0I1_Rx Finish
+        '11': P0I0_Wx P0I1_Rx P1I0_Rx Finish
+protocols:
+  sb_buffered:
+    none:
+      kind: finite
+      steps: Store0 Load0 Store1 Load1
+  mp_relaxed:
+    none:
+      kind: finite
+      steps: WriteData WriteFlag DrainFlag ReadData
+  iriw_split:
+    none:
+      kind: finite
+      steps: WriteX WriteY PropagateX0 First0 Second0 PropagateY1 First1 Second1
+  forwarding:
+    none:
+      kind: finite
+      steps: Store ReadOwn ReadPeer
+  flush_continuous:
+    none:
+      kind: lasso
+      steps: Store Poll Poll
+      loop_start: 1
+  flush_intermittent:
+    none:
+      kind: lasso
+      steps: Store Poll Poll
+      loop_start: 1
+    weak:
+      kind: lasso
+      steps: Store Poll Poll Poll
+      loop_start: 2
+  flush_three:
+    none:
+      kind: lasso
+      steps: Store0 Flush0 Store1 Flush1 Store2 Poll Poll
+      loop_start: 5
+    weak:
+      kind: lasso
+      steps: Store0 Store1 Store2 Poll Poll Poll
+      loop_start: 4
