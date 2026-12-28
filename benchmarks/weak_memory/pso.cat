@@ -1,0 +1,7 @@
+PSO "Single-width plain loads and stores with full fences"
+(* Local reference for the published litmus fragment. No atomics or RMW. *)
+include "cos.cat"
+include "x86fences.cat"
+acyclic po-loc | rf | fr | co as per-location
+let ordered = [R]; po; [M] | [W]; po-loc; [W] | mfence | [W]; sfence; [W]
+acyclic ordered | rfe | fr | co as pso

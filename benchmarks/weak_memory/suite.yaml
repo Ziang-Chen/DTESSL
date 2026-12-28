@@ -1,0 +1,87 @@
+# Thread order, then load order determines the bit string. Every write stores 1.
+# "allowed" is a regression expectation for one distinguished observation.
+# The runner computes every outcome independently of this column.
+schema: 1
+tests:
+  SB:
+    threads: [Wx Ry, Wy Rx]
+    target: "00"
+    allowed: [TSO, PSO, ARM, RVWMO]
+    symmetry: "x,seen0,r0:y,seen1,r1"
+  SB-fence:
+    threads: [Wx F Ry, Wy F Rx]
+    target: "00"
+    allowed: []
+    symmetry: "x,seen0,r0:y,seen1,r1"
+  SB-RA:
+    threads: [Wx.rel Ry.acq, Wy.rel Rx.acq]
+    target: "00"
+    allowed: [TSO, PSO, RVWMO]
+    symmetry: "x,seen0,r0:y,seen1,r1"
+  MP:
+    threads: [Wx Wy, Ry Rx]
+    target: "10"
+    allowed: [PSO, ARM, RVWMO]
+  MP-writer:
+    threads: [Wx F Wy, Ry Rx]
+    target: "10"
+    allowed: [ARM, RVWMO]
+  MP-fence:
+    threads: [Wx F Wy, Ry F Rx]
+    target: "10"
+    allowed: []
+  MP-RA:
+    threads: [Wx Wy.rel, Ry.acq Rx]
+    target: "10"
+    allowed: []
+  LB:
+    threads: [Ry Wx, Rx Wy]
+    target: "11"
+    allowed: [ARM, RVWMO]
+    symmetry: "x,seen0,r0:y,seen1,r1"
+  LB-fence:
+    threads: [Ry F Wx, Rx F Wy]
+    target: "11"
+    allowed: []
+    symmetry: "x,seen0,r0:y,seen1,r1"
+  IRIW:
+    threads: [Wx, Wy, Rx Ry, Ry Rx]
+    target: "1010"
+    allowed: [ARM, RVWMO]
+    symmetry: "x,seen0,r0,seen1,r1:y,seen2,r2,seen3,r3"
+  IRIW-fence:
+    threads: [Wx, Wy, Rx F Ry, Ry F Rx]
+    target: "1010"
+    allowed: []
+    symmetry: "x,seen0,r0,seen1,r1:y,seen2,r2,seen3,r3"
+  WRC:
+    threads: [Wx, Rx Wy, Ry Rx]
+    target: "110"
+    allowed: [ARM, RVWMO]
+  WRC-fence:
+    threads: [Wx, Rx F Wy, Ry F Rx]
+    target: "110"
+    allowed: []
+  Forward:
+    threads: [Wx Rx, Rx]
+    target: "10"
+    allowed: [SC, TSO, PSO, ARM, RVWMO]
+
+# Ground the architecture suite in the original, independently authored
+# protocols. None of these operational contracts defines a complete ISA.
+protocols:
+  sb_sc: {claim: NoBothZero, violation: false, symmetry: "x,read0,r0:y,read1,r1"}
+  sb_buffered: {claim: NoBothZero, violation: true, symmetry: "x,issued0,read0,r0:y,issued1,read1,r1"}
+  sb_fenced: {claim: NoBothZero, violation: false, symmetry: "x,issued0,read0,r0:y,issued1,read1,r1"}
+  mp_fifo: {claim: Published, violation: false}
+  mp_relaxed: {claim: Published, violation: true}
+  iriw_shared: {claim: CoherentOrder, violation: false, symmetry: "x,first0,second0,saw0,missed0:y,first1,second1,saw1,missed1"}
+  iriw_split: {claim: CoherentOrder, violation: true, symmetry: "x,x0,x1,first0,second0,saw0,missed0:y,y1,y0,first1,second1,saw1,missed1"}
+  forwarding: {claim: SameView, violation: true}
+  flush_continuous: {claim: Drains, fair: [Flush], violation: [true, false, false]}
+  flush_intermittent: {claim: Drains, fair: [Flush], violation: [true, true, false]}
+  flush_three:
+    claim: Drains
+    fair: [Flush0, Flush1, Flush2]
+    violation: [true, true, false]
+    symmetry: "queued0,visible0:queued1,visible1:queued2,visible2"

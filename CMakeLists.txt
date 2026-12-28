@@ -538,3 +538,18 @@ if(DTESSL_BUILD_TESTS)
                        PASS_REGULAR_EXPRESSION "^verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
   dtessl_verification_test(concurrent_swap_atomic_bag_counterexample concurrent)
 endif()
+
+option(DTESSL_BUILD_LITMUS "Build the optional weak-memory reference client and checks" OFF)
+if(DTESSL_BUILD_LITMUS)
+  add_executable(dtessl_litmus_reference benchmarks/weak_memory/reference.cpp)
+  target_link_libraries(dtessl_litmus_reference PRIVATE dtessl)
+  if(DTESSL_BUILD_TESTS)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME dtessl.litmus_unit COMMAND "${Python3_EXECUTABLE}" -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/weak_memory/test_suite.py")
+    add_test(NAME dtessl.litmus_matrix COMMAND "${Python3_EXECUTABLE}" -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/weak_memory/run.py"
+             --cli $<TARGET_FILE:dtessl_cli> --reference $<TARGET_FILE:dtessl_litmus_reference>
+             --work "${CMAKE_CURRENT_BINARY_DIR}/litmus" --offline)
+  endif()
+endif()
