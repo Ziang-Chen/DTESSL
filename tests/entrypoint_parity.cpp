@@ -354,12 +354,16 @@ void check_evaluation() {
   items: set<int> = {1, 2}
   seen: bool = false
   first: bool = false
+  outer: bool = false
+  filtered: option<int> = none
   largest: option<int> = none
 transition Probe @ Probe(x: int):
   from S
   to S:
     seen = (E x in {x + y: y in before.items}: x = 12) and x = 10
     first = (E x in {x + y: y in before.items}: x = 11) and x = 10
+    outer = E z in {x: x in before.items}: z = 2 and x = 10
+    filtered = select z in relation{x: x in before.items} where x = 10 by lex(0 - z)
     largest = select x in relation{x + y: y in before.items} where true by lex(0 - x)
 )");
   for (const auto encoding : {SolverEncoding::DenseIds, SolverEncoding::ReferenceStrings}) {
@@ -367,6 +371,10 @@ transition Probe @ Probe(x: int):
     const auto step = engine.step({"Probe", {{"x", std::int64_t{10}}}});
     require(step.state.at("seen").as_bool(), "quantifier changed a later projection");
     require(step.state.at("first").as_bool(), "early exit leaked the first witness");
+    require(step.state.at("outer").as_bool(), "generator variable leaked into the predicate");
+    const auto& filtered = step.state.at("filtered").as_variant();
+    require(filtered.constructor == "some" && filtered.payload.at(0).as_int() == 2,
+            "generator variable leaked into the select filter");
     const auto& largest = step.state.at("largest").as_variant();
     require(largest.constructor == "some" && largest.payload.at(0).as_int() == 12,
             "select reused a previous row in its generator");

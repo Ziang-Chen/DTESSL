@@ -99,7 +99,7 @@ bool relation_membership(const RelationDeclaration& declaration,
   return true;
 }
 
-bool visit_comprehension(const ExprPtr& expression, Environment& environment,
+bool visit_comprehension(const ExprPtr& expression, Environment environment,
                          const CollectionVisitor& visitor, std::size_t& work) {
   if (expression->text == "set_union") {
     // Braces denote an unordered anonymous relation.  A source permutation

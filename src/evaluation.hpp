@@ -13,7 +13,9 @@ bool relation_contains_row(const ValueRelation& relation,
                            const ValueTuple& row);
 bool relation_membership(const RelationDeclaration& declaration,
                          const Value& subject, Environment& environment);
-bool visit_comprehension(const ExprPtr& expression, Environment& environment,
+// The producer owns its locals. A visitor evaluates its predicate and score
+// in the enclosing scope while the generator is suspended.
+bool visit_comprehension(const ExprPtr& expression, Environment environment,
                          const CollectionVisitor& visitor, std::size_t& work);
 Value materialize_relation(const RelationDeclaration& declaration,
                            Environment& environment);
