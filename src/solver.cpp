@@ -1,4 +1,6 @@
 #include "internal_ast.hpp"
+#include "dtessl/solver.hpp"
+#include "dtessl/scratch_pool.hpp"
 #include "dtessl/version.hpp"
 
 // High-performance semantic search layer. The Solver owns transition expansion

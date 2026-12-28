@@ -4,11 +4,8 @@
 // compilation units. This header lives in src/ and is never installed or
 // exposed in the public C++ ABI.
 
-#include "dtessl/backend.hpp"
-#include "dtessl/dtessl.hpp"
-#include "dtessl/language_service.hpp"
-#include "dtessl/scratch_pool.hpp"
-#include "dtessl/solver.hpp"
+#include "dtessl/embedding.hpp"
+#include "value_order.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -769,7 +766,12 @@ struct Fragment {
   std::vector<std::size_t> exits;
 };
 
-// Shared frontend/verifier/evaluator operations (frontend.cpp)
+// Type and program verification (verifier.cpp)
+void verify_program(Program::Impl& program);
+std::string type_identity(const DataType& type);
+std::optional<std::pair<ExactInt, ExactInt>> integer_trait_bounds(std::string_view trait);
+bool finite_trait_accepts(const Value& value, const DataType& type,
+                          const TypeRegistry& types);
 bool same_base_type(const DataType& left, const DataType& right);
 bool static_type_constraint_accepts(const Value& value, const DataType& type,
                                     const TypeRegistry& types);
@@ -788,14 +790,8 @@ std::map<std::string, Value, std::less<>> local_state_values(
     std::string_view context, const State& state);
 std::string binding_set_text(const std::vector<StateBinding>& bindings);
 std::string target_set_text(const std::vector<TransitionTarget>& targets);
-bool is_exact_numeric(const Value& value);
-Rational as_exact_rational(const Value& value);
-bool equal_values(const Value& left, const Value& right);
-int compare_values(const Value& left, const Value& right);
-int canonical_value_order(const Value& left, const Value& right);
-bool event_less(const Event& left, const Event& right);
-bool transition_input_less(const TransitionInput& left,
-                           const TransitionInput& right);
+
+// Typed expression and action evaluation (evaluator.cpp)
 Value resolve_name(const std::string& name, const Environment& environment);
 Value evaluate(const ExprPtr& expr, Environment& environment);
 std::map<std::string, Value, std::less<>> initial_values(const State& state);
@@ -859,7 +855,6 @@ struct RelationValueKeyLess {
 };
 
 Value relation_equality_key(const Value& value);
-bool relation_row_less(const ValueTuple& left, const ValueTuple& right);
 bool relation_contains_row(const ValueRelation& relation,
                            const ValueTuple& row);
 std::vector<Value> unary_collection_values(const Value& collection);

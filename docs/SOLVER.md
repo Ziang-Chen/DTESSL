@@ -15,7 +15,10 @@ The implementation follows the same stability boundary:
 | File | Ownership | Expected change rate |
 | --- | --- | --- |
 | `internal_ast.hpp` | private typed AST and internal semantic boundaries | medium |
-| `frontend.cpp` | lexer, parser, typing/lowering orchestration | high |
+| `frontend.cpp` | lexer, parser, syntax lowering and diagnostics | high |
+| `verifier.cpp` | type/domain checks, verified routes and initial invariants | medium |
+| `evaluator.cpp` | typed expressions, invariants and action proposals | medium |
+| `value.cpp` | Value construction, canonical ordering and text | low |
 | `semantics.cpp` | typed relations plus Property truth/failure disposition | low |
 | `relation_semantics.cpp` | lazy comprehensions, indexed algebra/closure and plan cache | low |
 | `runtime.cpp` | Engine, procedure, replay and reduced-slice verification | medium |
@@ -25,9 +28,11 @@ The implementation follows the same stability boundary:
 | `solver.cpp` | EmbeddingExpand × ClaimMonitor Product exploration | low |
 | `backend.cpp` | feature discovery and projection negotiation | low |
 
-All semantic files compile as independent C++20 translation units against
-`src/internal_ast.hpp`, keeping `Program::Impl` and the parser AST private
-without textual unity inclusion. The semantic rule remains unchanged: parser
+Value ordering and codecs compile without the AST. The private typed program
+uses `embedding.hpp` for its raw key layout. The public `solver.hpp` continues
+to include the embedding API. Only the solver consumes the search interface.
+Parsing and source analysis share the verifier, which checks every initial
+state in the same function and relation environment. The semantic rule remains unchanged: parser
 changes must lower into the stable operations instead of adding alternate
 evaluator paths.
 

@@ -1,13 +1,36 @@
 #include "internal_ast.hpp"
 
 // Execution translation unit. All Engine/RuntimeContext round, dispatch, replay
-// and capture behavior lives here; parsing and verification remain in
-// frontend.cpp.
+// and capture behavior lives here.
 
 namespace dtessl {
 using namespace internal;
 
 namespace {
+
+bool fields_less(const std::map<std::string, Value, std::less<>>& left,
+                 const std::map<std::string, Value, std::less<>>& right) {
+  auto lhs = left.begin();
+  auto rhs = right.begin();
+  while (lhs != left.end() && rhs != right.end()) {
+    if (lhs->first != rhs->first) return lhs->first < rhs->first;
+    const int order = canonical_compare(lhs->second, rhs->second);
+    if (order != 0) return order < 0;
+    ++lhs;
+    ++rhs;
+  }
+  return lhs == left.end() && rhs != right.end();
+}
+
+bool event_less(const Event& left, const Event& right) {
+  if (left.name != right.name) return left.name < right.name;
+  return fields_less(left.fields, right.fields);
+}
+
+bool transition_input_less(const TransitionInput& left, const TransitionInput& right) {
+  if (left.transition != right.transition) return left.transition < right.transition;
+  return fields_less(left.fields, right.fields);
+}
 
 TraceArtifact make_trace_artifact(
     const std::vector<ParallelStepResult>& rounds,

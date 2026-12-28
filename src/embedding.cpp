@@ -1,4 +1,4 @@
-#include "dtessl/solver.hpp"
+#include "dtessl/embedding.hpp"
 
 #include <algorithm>
 #include <array>

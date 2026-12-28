@@ -1,4 +1,5 @@
 #include "dtessl/value_codec.hpp"
+#include "value_order.hpp"
 
 #include <bit>
 #include <limits>
@@ -230,7 +231,7 @@ class Decoder {
             row.fields.push_back(value(depth + 1U));
           }
           if (!relation.rows.empty() &&
-              canonical_compare(Value(relation.rows.back()), Value(row)) >= 0) {
+              !internal::relation_row_less(relation.rows.back(), row)) {
             throw Error("canonical relation rows are not strictly sorted");
           }
           relation.rows.push_back(std::move(row));

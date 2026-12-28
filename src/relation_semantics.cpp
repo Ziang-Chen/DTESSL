@@ -30,14 +30,6 @@ Value relation_equality_key(const Value& value) {
   return value;
 }
 
-bool relation_row_less(const ValueTuple& left, const ValueTuple& right) {
-  for (std::size_t index = 0; index < left.fields.size(); ++index) {
-    const int order = canonical_compare(left.fields[index], right.fields[index]);
-    if (order != 0) return order < 0;
-  }
-  return false;
-}
-
 bool relation_contains_row(const ValueRelation& relation,
                            const ValueTuple& row) {
   return std::binary_search(relation.rows.begin(), relation.rows.end(), row,
@@ -363,16 +355,7 @@ bool relation_membership(const RelationDeclaration& declaration,
     const ValueTuple target = declaration.type.direct_relation_row
                                   ? ValueTuple{{subject}}
                                   : subject.as_tuple();
-    return std::binary_search(
-        relation.as_relation().rows.begin(), relation.as_relation().rows.end(),
-        target, [](const ValueTuple& left, const ValueTuple& right) {
-          for (std::size_t index = 0; index < left.fields.size(); ++index) {
-            const int order = canonical_compare(left.fields[index],
-                                                right.fields[index]);
-            if (order != 0) return order < 0;
-          }
-          return false;
-        });
+    return relation_contains_row(relation.as_relation(), target);
   }
   std::vector<Value> arguments;
   if (declaration.parameters.size() == 1U && declaration.type.direct_relation_row) {

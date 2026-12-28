@@ -85,19 +85,10 @@ Value evaluate_relation_match(const Expr& expression, Value left, Value right) {
       return Value(right.as_string_set().values.contains(left.as_string()));
     }
     if (right.kind() == Value::Kind::Relation) {
-      const auto& rows = right.as_relation().rows;
       const ValueTuple target = expression.direct_relation_binding
                                     ? ValueTuple{{std::move(left)}}
                                     : left.as_tuple();
-      return Value(std::binary_search(
-          rows.begin(), rows.end(), target,
-          [](const ValueTuple& a, const ValueTuple& b) {
-            for (std::size_t index = 0; index < a.fields.size(); ++index) {
-              const int order = canonical_compare(a.fields[index], b.fields[index]);
-              if (order != 0) return order < 0;
-            }
-            return false;
-          }));
+      return Value(relation_contains_row(right.as_relation(), target));
     }
     const auto& values = right.as_set().values;
     return Value(std::binary_search(values.begin(), values.end(), left,

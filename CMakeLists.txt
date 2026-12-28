@@ -10,7 +10,10 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 
 add_library(dtessl
   src/exact_numeric.cpp
+  src/value.cpp
   src/frontend.cpp
+  src/verifier.cpp
+  src/evaluator.cpp
   src/semantics.cpp
   src/relation_semantics.cpp
   src/runtime.cpp
@@ -23,9 +26,10 @@ add_library(dtessl
   src/solver.cpp
   src/backend.cpp
   src/value_codec.cpp)
-# All semantic layers compile as independent translation units against the
-# private internal AST header (src/internal_ast.hpp), keeping the parser tree
-# and Program::Impl out of the public C++ ABI:
+# The value layer builds without the AST. Only the modules that consume the
+# typed program include internal_ast.hpp. The parser tree is local to frontend.
+#   verifier          static validation and lowering, including initial states
+#   evaluator         expression evaluation and action plan construction
 #   semantics         stable typed relations and Property dispositions
 #   relation_semantics lazy comprehensions, indexed joins/closure and plan cache
 #   runtime           procedure/replay orchestration and slice verification
@@ -67,6 +71,11 @@ if(DTESSL_BUILD_TESTS)
   foreach(suite IN ITEMS boundaries witnesses budget)
     add_test(NAME dtessl.solver_${suite}
              COMMAND dtessl_solver_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/claims" ${suite})
+  endforeach()
+  add_executable(dtessl_parity_tests tests/entrypoint_parity.cpp)
+  target_link_libraries(dtessl_parity_tests PRIVATE dtessl)
+  foreach(suite IN ITEMS verification)
+    add_test(NAME dtessl.parity_${suite} COMMAND dtessl_parity_tests ${suite})
   endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)
   target_link_libraries(dtessl_tests PRIVATE dtessl)

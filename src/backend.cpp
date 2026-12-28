@@ -1,4 +1,5 @@
 #include "internal_ast.hpp"
+#include "dtessl/backend.hpp"
 
 // Backend-neutral feature discovery and backend projection negotiation.
 // Deliberately depends on verified Program semantics, not parser syntax or
