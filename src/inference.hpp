@@ -1,6 +1,7 @@
 #pragma once
 
 #include "environment.hpp"
+#include "type_model.hpp"
 #include "relation_builtins.hpp"
 
 namespace dtessl::internal {

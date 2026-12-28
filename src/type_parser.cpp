@@ -1,4 +1,5 @@
 #include "type_parser.hpp"
+#include "type_model.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -38,6 +39,8 @@ Token TypeParser::identifier_token() {
   return take();
 }
 
+TypeRef TypeParser::declared_type() { return type(); }
+
 DataType TypeParser::type(TypeSite site, std::size_t depth) {
   const bool declaration = site == TypeSite::Declaration;
   if (!declaration && depth >= 64U) fail(peek(), "type exceeds recursion depth limit");
@@ -61,7 +64,7 @@ DataType TypeParser::type(TypeSite site, std::size_t depth) {
           std::any_of(definition->second.constructors.begin(),
                       definition->second.constructors.end(),
                       [](const VariantConstructor& constructor) {
-                        return constructor.payload.has_value();
+                        return static_cast<bool>(constructor.payload);
                       })) {
         fail(trait, "typetrait requires bool, a fixed-width integer, or a payload-free enum");
       }
@@ -383,7 +386,7 @@ Value TypeParser::initial_value(const DataType& expected_type) {
           if (found == fields.end()) fail(name, "unknown record field '" + field_name + "'");
           if (!seen.insert(field_name).second) fail(name, "duplicate record field");
           expect(":");
-          record.fields.emplace_back(field_name, initial_value(found->second->type));
+          record.fields.emplace_back(field_name, initial_value(*found->second->type));
         } while (match(","));
         expect("}");
       }

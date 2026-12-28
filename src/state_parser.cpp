@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "type_model.hpp"
 
 #include <functional>
 
@@ -42,17 +43,17 @@ StateSchema Parser::state() {
     field.line = field_start.line;
     field.column = field_start.column;
     expect(":");
-    field.type = type();
+    field.type = declared_type();
     expect("=");
-    field.initial = initial_value(field.type);
-    if (!static_type_constraint_accepts(field.initial, field.type, types_)) {
+    field.initial = initial_value(*field.type);
+    if (!static_type_constraint_accepts(field.initial, *field.type, types_)) {
       fail(field_start, "initial value is outside the declared finite domain");
     }
     if (match("merge")) {
       if (match("equal")) field.merge = Field::Merge::Equal;
       else if (match("union")) field.merge = Field::Merge::Union;
       else fail(peek(), "expected equal or union merge relation");
-      if (field.merge == Field::Merge::Union && field.type.kind != DataType::Kind::Set) {
+      if (field.merge == Field::Merge::Union && field.type->kind != DataType::Kind::Set) {
         fail(tokens_[cursor_ - 1], "union merge needs a set type");
       }
     }

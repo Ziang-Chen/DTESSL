@@ -8,11 +8,11 @@
 namespace dtessl::internal {
 
 using ActionPortRegistry =
-    std::map<std::string, std::vector<DataType>, std::less<>>;
+    std::map<std::string, std::vector<TypeRef>, std::less<>>;
 
 struct ActionPortDeclaration {
   std::string name;
-  std::vector<DataType> parameters;
+  std::vector<TypeRef> parameters;
   std::size_t line{0};
   std::size_t column{0};
 };
@@ -44,7 +44,7 @@ using DoRegistry = std::map<std::string, DoDeclaration, std::less<>>;
 struct Field {
   enum class Merge { Reject, Equal, Union };
   std::string name;
-  DataType type;
+  TypeRef type;
   Value initial;
   Merge merge{Merge::Reject};
   std::size_t line{0};

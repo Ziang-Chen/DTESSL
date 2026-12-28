@@ -10,7 +10,7 @@ namespace {
 void verify_invariant_types(const Program::Impl& program) {
   for (const State& state : program.states) {
     TypeEnvironment state_types;
-    for (const Field& field : state.fields) state_types.emplace(field.name, field.type);
+    for (const Field& field : state.fields) state_types.emplace(field.name, *field.type);
     for (const ExprPtr& invariant : state.invariants) {
       if (infer_type(invariant, state_types, {}, {}, program.types).kind != DataType::Kind::Bool) {
         throw Error("invariant in state '" + state.name + "' must be bool", invariant->line,
@@ -92,12 +92,12 @@ void verify_traces_and_claims(Program::Impl& program) {
   for (const State& state : program.states) {
     for (const Field& field : state.fields) {
       const std::string key = state_key(state.context, field.name);
-      const auto [found, inserted] = claim_types.emplace(key, field.type);
-      if (!inserted && found->second != field.type) {
+      const auto [found, inserted] = claim_types.emplace(key, *field.type);
+      if (!inserted && found->second != *field.type) {
         throw Error("states in context @" + state.context +
                     " disagree on claim field type '" + field.name + "'");
       }
-      if (single_context) claim_types.emplace(field.name, field.type);
+      if (single_context) claim_types.emplace(field.name, *field.type);
     }
   }
   for (const auto& [procedure, declaration] : program.procedures) {
@@ -105,9 +105,9 @@ void verify_traces_and_claims(Program::Impl& program) {
     for (const State& state : program.states) {
       for (const Field& field : state.fields) {
         claim_types.emplace(procedure + "." + state_key(state.context, field.name),
-                            field.type);
+                            *field.type);
         if (single_context) {
-          claim_types.emplace(procedure + "." + field.name, field.type);
+          claim_types.emplace(procedure + "." + field.name, *field.type);
         }
       }
     }

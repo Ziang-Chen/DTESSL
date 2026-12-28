@@ -1,4 +1,5 @@
 #include "lowering.hpp"
+#include "type_model.hpp"
 #include "internal_ast.hpp"
 
 #include <algorithm>
@@ -129,13 +130,13 @@ void lower_compact(Program::Impl& program, CompactDeclarations& declarations) {
         parent.contains(expression->left->text) && expression->right &&
         expression->right->kind == Expr::Kind::Name) {
       if (const auto relation = program.relations.find(expression->right->text);
-          relation != program.relations.end() && relation->second.type.direct_relation_row &&
-          relation->second.type.elements.front().kind == DataType::Kind::Named &&
-          relation->second.type.elements.front().elements.empty() &&
-          program.types.at(relation->second.type.elements.front().name).kind ==
+          relation != program.relations.end() && relation->second.type->direct_relation_row &&
+          relation->second.type->elements.front().kind == DataType::Kind::Named &&
+          relation->second.type->elements.front().elements.empty() &&
+          program.types.at(relation->second.type->elements.front().name).kind ==
               TypeDefinition::Kind::Name) {
         expression->left =
-            make_literal(Value(ValueName{relation->second.type.elements.front().name,
+            make_literal(Value(ValueName{relation->second.type->elements.front().name,
                                          expression->left->text}),
                          expression->line, expression->column);
       }

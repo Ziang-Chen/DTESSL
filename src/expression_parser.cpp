@@ -1,4 +1,5 @@
 #include "expression_parser.hpp"
+#include "type_model.hpp"
 #include "type_parser.hpp"
 
 #include <algorithm>
@@ -386,13 +387,13 @@ class FlatParser : private TypeParser {
     while (match(".")) {
       path += "." + path_component().text;
     }
-    std::optional<DataType> type_argument;
+    TypeRef type_argument;
     if (begins_type_argument() && match("<")) {
       std::vector<DataType> arguments;
       do arguments.push_back(type(TypeSite::Argument)); while (match(","));
       expect(">");
       type_argument = arguments.size() == 1U
-                          ? arguments.front()
+                          ? std::move(arguments.front())
                           : DataType(DataType::Kind::Tuple, std::move(arguments));
     }
     if (path == "relation" && match("{")) {

@@ -224,7 +224,7 @@ DataType Inference::name_type(const ExprPtr& expr) const {
   if (!found_root && !before && path == root && active_relations != nullptr) {
     if (const auto relation = active_relations->find(root);
         relation != active_relations->end()) {
-      return relation->second.type;
+      return *relation->second.type;
     }
   }
   if (!found_root) throw Error("unknown value '" + root + "'");
@@ -257,7 +257,7 @@ DataType Inference::name_type(const ExprPtr& expr) const {
     if (field == definition.fields.end()) {
       throw Error("record '" + definition.name + "' has no field '" + field_name + "'");
     }
-    current = field->type;
+    current = *field->type;
   }
   return current;
 }

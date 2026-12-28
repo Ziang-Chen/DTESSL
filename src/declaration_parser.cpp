@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "type_model.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -17,7 +18,7 @@ TypeDefinition Parser::type_definition() {
     result.kind = TypeDefinition::Kind::Newtype;
     result.name = identifier();
     expect("=");
-    result.underlying = type();
+    result.underlying = declared_type();
     newline();
     return result;
   }
@@ -37,7 +38,7 @@ TypeDefinition Parser::type_definition() {
       field.name = identifier();
       if (!members.insert(field.name).second) fail(peek(), "duplicate record field");
       expect(":");
-      field.type = type();
+      field.type = declared_type();
       newline();
       result.fields.push_back(std::move(field));
     } else {
@@ -46,7 +47,7 @@ TypeDefinition Parser::type_definition() {
       if (!members.insert(constructor.name).second) fail(peek(), "duplicate constructor");
       if (match("(")) {
         if (enumeration) fail(peek(), "enum constructors cannot carry payloads");
-        constructor.payload = type();
+        constructor.payload = declared_type();
         expect(")");
       }
       newline();
@@ -85,8 +86,8 @@ RelationDeclaration Parser::relation_declaration() {
         result.context = identifier();
       }
       if (!match(":")) fail(peek(), "expected '(', '<', or ':'");
-      result.type = type();
-      if (result.type.kind != DataType::Kind::Relation) {
+      result.type = declared_type();
+      if (result.type->kind != DataType::Kind::Relation) {
         fail(start, "derived relation declaration requires a relation result type");
       }
       expect("=");
@@ -117,7 +118,7 @@ RelationDeclaration Parser::relation_declaration() {
         fail(parameter_start, "duplicate relation parameter");
       }
       expect(":");
-      parameter.type = type();
+      parameter.type = declared_type();
       result.parameters.push_back(std::move(parameter));
     } while (match(","));
   }
@@ -157,10 +158,11 @@ RelationDeclaration Parser::relation_declaration() {
   std::vector<DataType> columns;
   columns.reserve(result.parameters.size());
   for (const Parameter& parameter : result.parameters) {
-    columns.push_back(parameter.type);
+    columns.push_back(*parameter.type);
   }
-  result.type = DataType(DataType::Kind::Relation, std::move(columns));
-  result.type.direct_relation_row = result.parameters.size() == 1U;
+  DataType relation(DataType::Kind::Relation, std::move(columns));
+  relation.direct_relation_row = result.parameters.size() == 1U;
+  result.type = std::move(relation);
 
   std::set<std::string, std::less<>> generated;
   for (const ComprehensionClause& clause : result.clauses) {
@@ -176,7 +178,7 @@ RelationDeclaration Parser::relation_declaration() {
       result.parameters.begin(), result.parameters.end(),
       [&](const Parameter& parameter) {
         return generated.contains(parameter.name) ||
-               generate_static_constraint_domain(parameter.type, types_).has_value();
+               generate_static_constraint_domain(*parameter.type, types_).has_value();
       });
   return result;
 }
@@ -192,7 +194,7 @@ ActionPortDeclaration Parser::action_port_declaration() {
   expect("(");
   if (!match(")")) {
     do {
-      result.parameters.push_back(type());
+      result.parameters.push_back(declared_type());
     } while (match(","));
     expect(")");
   }
@@ -216,7 +218,7 @@ DoDeclaration Parser::do_declaration() {
       parameter.column = parameter_start.column;
       parameter.name = identifier();
       expect(":");
-      parameter.type = type();
+      parameter.type = declared_type();
       result.parameters.push_back(std::move(parameter));
     } while (match(","));
     expect(")");
@@ -319,13 +321,13 @@ FunctionDeclaration Parser::function_declaration() {
       parameter.line = parameter_start.line;
       parameter.column = parameter_start.column;
       expect(":");
-      parameter.type = type();
+      parameter.type = declared_type();
       result.parameters.push_back(std::move(parameter));
     } while (match(","));
     expect(")");
   }
   expect("->");
-  result.result = type();
+  result.result = declared_type();
   expect(":");
   result.body = block_expression();
   return result;

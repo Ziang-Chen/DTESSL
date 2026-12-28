@@ -39,9 +39,9 @@ void verify_state_templates(Program::Impl& program) {
                       binding.column);
         }
         for (const Field& field : source.fields) {
-          source_types.emplace(state_key(binding.context, field.name), field.type);
+          source_types.emplace(state_key(binding.context, field.name), *field.type);
           if (route.pattern.size() == 1U) {
-            source_types.emplace(field.name, field.type);
+            source_types.emplace(field.name, *field.type);
           }
         }
       }
@@ -217,11 +217,11 @@ bool bind_routes(const Program::Impl& program, Transition& transition) {
       }
       for (const Field& field : source.fields) {
         const std::string key = state_key(binding.context, field.name);
-        const auto [found, inserted] = state_types.emplace(key, field.type);
-        if (!inserted && found->second != field.type) {
+        const auto [found, inserted] = state_types.emplace(key, *field.type);
+        if (!inserted && found->second != *field.type) {
           throw Error("alternative states disagree on field type '" + key + "'");
         }
-        if (legacy_single) state_types.emplace(field.name, field.type);
+        if (legacy_single) state_types.emplace(field.name, *field.type);
       }
     }
     std::set<std::string, std::less<>> target_contexts;
@@ -254,7 +254,7 @@ TypeEnvironment verify_event_schema(const Transition& transition, EventSchemas& 
       throw Error("duplicate event parameter '" + parameter.name + "'", parameter.line,
                   parameter.column);
     }
-    event_types.emplace(parameter.name, parameter.type);
+    event_types.emplace(parameter.name, *parameter.type);
   }
   const auto [schema, inserted] =
       event_schemas.emplace(transition.event, transition.parameters);
@@ -286,9 +286,9 @@ void verify_constraints(const Program::Impl& program, Transition& transition,
         binding.context_id = source.context_id;
         binding.state_id = source.state_id;
         for (const Field& field : source.fields) {
-          constraint_types.emplace(state_key(binding.context, field.name), field.type);
+          constraint_types.emplace(state_key(binding.context, field.name), *field.type);
           if (constraint.pattern.size() == 1U) {
-            constraint_types.emplace(field.name, field.type);
+            constraint_types.emplace(field.name, *field.type);
           }
         }
       }
@@ -324,15 +324,15 @@ TypeEnvironment verify_optimization(const Program::Impl& program, const Transiti
       for (const Field& field : state.fields) {
         const std::string qualified = state_key(transition.optimization_scope, field.name);
         const auto [qualified_type, inserted] =
-            optimization_types.emplace(qualified, field.type);
-        if (!inserted && qualified_type->second != field.type) {
+            optimization_types.emplace(qualified, *field.type);
+        if (!inserted && qualified_type->second != *field.type) {
           throw Error("states in optimization scope @" + transition.optimization_scope +
                           " disagree on field type '" + field.name + "'",
                       transition.line, transition.column);
         }
         const auto [local_type, local_inserted] =
-            optimization_types.emplace(field.name, field.type);
-        if (!local_inserted && local_type->second != field.type) {
+            optimization_types.emplace(field.name, *field.type);
+        if (!local_inserted && local_type->second != *field.type) {
           throw Error("states in optimization scope @" + transition.optimization_scope +
                           " disagree on field type '" + field.name + "'",
                       transition.line, transition.column);
@@ -368,8 +368,8 @@ void verify_route_bodies(const Program::Impl& program, Transition& transition,
     for (const StateBinding& binding : route.from) {
       const State& source = find_state(program, binding.state);
       for (const Field& field : source.fields) {
-        result.emplace(state_key(binding.context, field.name), field.type);
-        if (legacy_single) result.emplace(field.name, field.type);
+        result.emplace(state_key(binding.context, field.name), *field.type);
+        if (legacy_single) result.emplace(field.name, *field.type);
       }
     }
     return lexical_context_types(result, route.lexical_context, transition.line,
@@ -388,12 +388,12 @@ void verify_route_bodies(const Program::Impl& program, Transition& transition,
         const State& target_state = find_state(program, target.binding.state);
         for (const Field& field : target_state.fields) {
           const std::string qualified = state_key(target.binding.context, field.name);
-          const auto [found, inserted] = obligation_types.emplace(qualified, field.type);
-          if (!inserted && found->second != field.type) {
+          const auto [found, inserted] = obligation_types.emplace(qualified, *field.type);
+          if (!inserted && found->second != *field.type) {
             throw Error("transition ensure sees incompatible field type '" + qualified + "'",
                         transition.line, transition.column);
           }
-          if (legacy_single) obligation_types.emplace(field.name, field.type);
+          if (legacy_single) obligation_types.emplace(field.name, *field.type);
         }
       }
       verify_temporal_expression(route.obligation, obligation_types, program.types);
@@ -412,14 +412,14 @@ void verify_route_bodies(const Program::Impl& program, Transition& transition,
         }
         if (assignment.value->kind == Expr::Kind::OptionLiteral &&
             assignment.value->children.empty()) {
-          if (field.type.kind != DataType::Kind::Option) {
+          if (field.type->kind != DataType::Kind::Option) {
             throw Error("empty option [] requires an expected [T] type", assignment.line,
                         assignment.column);
           }
           assignment.value->resolved_type = field.type;
         } else if (!same_base_type(infer_type(assignment.value, local_types, event_types, {},
                                               program.types),
-                                   field.type)) {
+                                   *field.type)) {
           throw Error("assignment to '" + assignment.field + "' has the wrong type",
                       assignment.line, assignment.column);
         }

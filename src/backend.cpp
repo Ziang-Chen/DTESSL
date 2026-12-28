@@ -1,4 +1,5 @@
 #include "internal_ast.hpp"
+#include "type_model.hpp"
 #include "dtessl/backend.hpp"
 #include "relation_builtins.hpp"
 
@@ -178,7 +179,7 @@ FeatureSet required_features(const Program& program) {
     for (const auto& [name, declaration] : implementation.dos) {
       static_cast<void>(name);
       for (const Parameter& parameter : declaration.parameters) {
-        collect_type_features(parameter.type, result);
+        collect_type_features(*parameter.type, result);
       }
       collect_features(declaration.contract.idempotency_key, result);
       collect_features(declaration.contract.consistency_key, result);
@@ -196,14 +197,14 @@ FeatureSet required_features(const Program& program) {
       result.insert(LanguageFeature::LogicalNames);
     }
     if (definition.underlying) collect_type_features(*definition.underlying, result);
-    for (const TypeField& field : definition.fields) collect_type_features(field.type, result);
+    for (const TypeField& field : definition.fields) collect_type_features(*field.type, result);
     for (const VariantConstructor& constructor : definition.constructors) {
       if (constructor.payload) collect_type_features(*constructor.payload, result);
     }
   }
   for (const State& state : implementation.states) {
     for (const Field& field : state.fields) {
-      collect_type_features(field.type, result);
+      collect_type_features(*field.type, result);
       if (field.merge == Field::Merge::Equal) result.insert(LanguageFeature::EqualMerge);
       if (field.merge == Field::Merge::Union) result.insert(LanguageFeature::UnionMerge);
     }
@@ -212,14 +213,14 @@ FeatureSet required_features(const Program& program) {
   for (const auto& [name, function] : implementation.functions) {
     static_cast<void>(name);
     for (const Parameter& parameter : function.parameters) {
-      collect_type_features(parameter.type, result);
+      collect_type_features(*parameter.type, result);
     }
-    collect_type_features(function.result, result);
+    collect_type_features(*function.result, result);
     collect_features(function.body, result);
   }
   for (const auto& [name, relation] : implementation.relations) {
     static_cast<void>(name);
-    collect_type_features(relation.type, result);
+    collect_type_features(*relation.type, result);
     result.insert(LanguageFeature::RelationAlgebra);
     if (relation.derived_expression) {
       result.insert(LanguageFeature::DerivedRelations);

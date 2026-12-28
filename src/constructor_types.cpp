@@ -43,11 +43,11 @@ DataType Inference::record_type(const ExprPtr& expr) const {
     }
     if (expr->children[index]->kind == Expr::Kind::OptionLiteral &&
         expr->children[index]->children.empty()) {
-      if (field->type.kind != DataType::Kind::Option) {
+      if (field->type->kind != DataType::Kind::Option) {
         throw Error("empty option [] requires an expected [T] type");
       }
       expr->children[index]->resolved_type = field->type;
-    } else if (infer(expr->children[index]) != field->type) {
+    } else if (infer(expr->children[index]) != *field->type) {
       throw Error("wrong value type for record field '" + field->name + "'");
     }
   }
@@ -62,11 +62,11 @@ DataType Inference::construct_type(const ExprPtr& expr) const {
         throw Error("function '" + expr->text + "' has the wrong arguments");
       }
       for (std::size_t index = 0; index < expr->children.size(); ++index) {
-        if (infer(expr->children[index]) != function->second.parameters[index].type) {
+        if (infer(expr->children[index]) != *function->second.parameters[index].type) {
           throw Error("function '" + expr->text + "' argument has the wrong type");
         }
       }
-      return function->second.result;
+      return *function->second.result;
     }
   }
   if (expr->text == "tuple") {
@@ -139,20 +139,20 @@ DataType Inference::construct_type(const ExprPtr& expr) const {
 
 DataType Inference::match_type(const ExprPtr& expr) const {
   const DataType scrutinee = infer(expr->left);
-  std::map<std::string, std::optional<DataType>, std::less<>> constructors;
+  std::map<std::string, const DataType*, std::less<>> constructors;
   if (scrutinee.kind == DataType::Kind::Option) {
-    constructors.emplace("none", std::nullopt);
-    constructors.emplace("some", *scrutinee.first);
+    constructors.emplace("none", nullptr);
+    constructors.emplace("some", scrutinee.first.get());
   } else if (scrutinee.kind == DataType::Kind::Result) {
-    constructors.emplace("ok", *scrutinee.first);
-    constructors.emplace("err", *scrutinee.second);
+    constructors.emplace("ok", scrutinee.first.get());
+    constructors.emplace("err", scrutinee.second.get());
   } else if (scrutinee.kind == DataType::Kind::Named) {
     const TypeDefinition& definition = types.at(scrutinee.name);
     if (definition.kind != TypeDefinition::Kind::Variant) {
       throw Error("match requires a variant, enum, option, or result");
     }
     for (const VariantConstructor& constructor : definition.constructors) {
-      constructors.emplace(constructor.name, constructor.payload);
+      constructors.emplace(constructor.name, constructor.payload.get());
     }
   } else {
     throw Error("match requires a variant, enum, option, or result");

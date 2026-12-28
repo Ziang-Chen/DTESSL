@@ -1,4 +1,5 @@
 #include "evaluation.hpp"
+#include "type_model.hpp"
 #include "value_order.hpp"
 
 #include <algorithm>

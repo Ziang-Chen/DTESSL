@@ -26,7 +26,7 @@ void verify_action(const std::shared_ptr<ActionExpr>& action, const TypeEnvironm
     }
     for (std::size_t index = 0; index < action->arguments.size(); ++index) {
       if (infer_type(action->arguments[index], state, event, locals, types) !=
-          declaration.parameters[index].type) {
+          *declaration.parameters[index].type) {
         throw Error("arguments do not match named do '" + action->function + "'");
       }
     }
@@ -35,7 +35,7 @@ void verify_action(const std::shared_ptr<ActionExpr>& action, const TypeEnvironm
     }
     TypeEnvironment parameters;
     for (const Parameter& parameter : declaration.parameters) {
-      parameters.emplace(parameter.name, parameter.type);
+      parameters.emplace(parameter.name, *parameter.type);
     }
     const std::string invocation = action->label.empty() ? declaration.name : action->label;
     const std::string prefix =
@@ -68,12 +68,12 @@ void verify_action(const std::shared_ptr<ActionExpr>& action, const TypeEnvironm
     }
     for (std::size_t index = 0; index < action->arguments.size(); ++index) {
       const ExprPtr& argument = action->arguments[index];
-      const DataType& expected = found->second[index];
+      const DataType& expected = *found->second[index];
       if (argument->kind == Expr::Kind::OptionLiteral && argument->children.empty()) {
         if (expected.kind != DataType::Kind::Option) {
           throw Error("empty option [] requires an expected [T] type");
         }
-        argument->resolved_type = expected;
+        argument->resolved_type = found->second[index];
       } else if (infer_type(argument, state, event, locals, types) != expected) {
         throw Error("action arguments do not match typed port '" + action->function + "'");
       }
@@ -122,7 +122,7 @@ ActionPortRegistry verify_actions(const Program::Impl& program) {
     }
     TypeEnvironment parameters;
     for (const Parameter& parameter : declaration.parameters) {
-      if (!parameters.emplace(parameter.name, parameter.type).second) {
+      if (!parameters.emplace(parameter.name, *parameter.type).second) {
         throw Error("duplicate do parameter '" + parameter.name + "'", parameter.line,
                     parameter.column);
       }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "type_model.hpp"
+#include "type_ref.hpp"
 
 #include <cstdint>
 #include <set>
@@ -56,8 +56,8 @@ struct Expr {
   std::vector<std::string> names;
   std::vector<MatchArm> arms;
   std::vector<ComprehensionClause> clauses;
-  std::optional<DataType> type_argument;
-  std::optional<DataType> resolved_type;
+  TypeRef type_argument;
+  TypeRef resolved_type;
   std::size_t line{0};
   std::size_t column{0};
   bool direct_relation_binding{false};
@@ -73,7 +73,7 @@ ExprPtr make_relation_match(std::string relation, ExprPtr left, ExprPtr right);
 
 struct Parameter {
   std::string name;
-  DataType type;
+  TypeRef type;
   std::size_t line{0};
   std::size_t column{0};
 };
@@ -86,7 +86,7 @@ struct RelationDeclaration {
   std::vector<Parameter> parameters;
   std::vector<ComprehensionClause> clauses;
   ExprPtr derived_expression;
-  DataType type;
+  TypeRef type;
   bool enumerable{false};
   std::set<std::string, std::less<>> state_dependencies;
   std::shared_ptr<RelationPlanMemo> memo;
@@ -102,7 +102,7 @@ using RelationRegistry =
 struct FunctionDeclaration {
   std::string name;
   std::vector<Parameter> parameters;
-  DataType result;
+  TypeRef result;
   ExprPtr body;
   std::size_t line{0};
   std::size_t column{0};

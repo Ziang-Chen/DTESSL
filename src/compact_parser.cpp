@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "type_model.hpp"
 
 #include <algorithm>
 

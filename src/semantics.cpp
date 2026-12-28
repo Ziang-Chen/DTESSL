@@ -1,4 +1,5 @@
 #include "evaluation.hpp"
+#include "type_model.hpp"
 #include "value_order.hpp"
 #include "program_ast.hpp"
 
@@ -144,7 +145,7 @@ void validate_event(const Transition& transition, const Event& event,
     if (found == event.fields.end()) {
       throw Error("event '" + event.name + "' is missing field '" + parameter.name + "'");
     }
-    if (!value_matches_type(found->second, parameter.type, types)) {
+    if (!value_matches_type(found->second, *parameter.type, types)) {
       throw Error("event field '" + parameter.name + "' has the wrong type");
     }
   }

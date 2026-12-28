@@ -89,7 +89,7 @@ Transition Parser::transition(bool relation_plan) {
         parameter.line = parameter_start.line;
         parameter.column = parameter_start.column;
         expect(":");
-        parameter.type = type();
+        parameter.type = declared_type();
         result.parameters.push_back(std::move(parameter));
       } while (match(","));
       expect(")");

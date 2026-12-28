@@ -347,6 +347,32 @@ transition Reset():
                    11, 82, "type exceeds recursion depth limit", "DTESSL1002");
 }
 
+void check_type_identity() {
+  // Same event, independently parsed signatures, different spellings.
+  const std::string source = R"(state A initial:
+  x: int = 0
+state B:
+  x: int = 0
+transition Enter @ Tick(n: int[0:1:2], payload: option<tuple<int, bool>>):
+  from A
+  to B:
+    x = n
+transition Return @ Tick(n: int[0:1:2], payload: [<int, bool>]):
+  from B
+  to A:
+    x = n
+)";
+  require(analyze_source(source).valid(), "equivalent nested signatures disagree");
+  (void)parse(source);
+  const auto reject = [&](std::string_view before, std::string_view after) {
+    auto invalid = source;
+    invalid.replace(invalid.rfind(before), before.size(), after);
+    check_diagnostic(invalid, 9, 1, "event 'Tick' has inconsistent schemas");
+  };
+  reject("0:1:2", "0:1:3");
+  reject("[<int, bool>]", "[<int, int>]");
+}
+
 void check_evaluation() {
   // The generator must see the event parameter on every resume. Neither the
   // first witness nor a previously scored row may shadow the next projection.
@@ -454,6 +480,7 @@ int main(int argc, char** argv) {
     else if (suite == "routes") check_routes();
     else if (suite == "lowering") check_lowering();
     else if (suite == "inference_scopes") check_inference_scopes();
+    else if (suite == "type_identity") check_type_identity();
     else if (suite == "evaluation") check_evaluation();
     else if (suite == "type_syntax") check_type_syntax();
     else if (suite == "missing_relation") check_missing_relation();

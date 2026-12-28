@@ -4,6 +4,12 @@
 
 namespace dtessl::internal {
 
+TypeRef::TypeRef(DataType value) : value_(std::make_shared<const DataType>(std::move(value))) {}
+
+bool operator==(const TypeRef& left, const TypeRef& right) {
+  return left.value_ == right.value_ || (left && right && *left == *right);
+}
+
 // Keep recursive copies, destruction and structural equality in one translation unit.
 DataType::DataType(const DataType&) = default;
 DataType::DataType(DataType&&) noexcept = default;
@@ -187,7 +193,7 @@ std::optional<std::vector<Value>> generate_static_constraint_domain(
         std::any_of(definition->second.constructors.begin(),
                     definition->second.constructors.end(),
                     [](const VariantConstructor& constructor) {
-                      return constructor.payload.has_value();
+                      return static_cast<bool>(constructor.payload);
                     })) {
       return std::nullopt;
     }
@@ -320,7 +326,7 @@ bool value_matches_base_type(const Value& value, const DataType& type,
               value.as_record().fields.begin(), value.as_record().fields.end(), field.name,
               [](const auto& item, const std::string& name) { return item.first < name; });
           if (found == value.as_record().fields.end() || found->first != field.name ||
-              !value_matches_type(found->second, field.type, types)) return false;
+              !value_matches_type(found->second, *field.type, types)) return false;
         }
         return true;
       }

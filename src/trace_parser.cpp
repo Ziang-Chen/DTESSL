@@ -79,7 +79,7 @@ TraceDeclaration Parser::trace(const std::vector<Transition>& transitions) {
         for (std::size_t index = 0; index < transition->parameters.size(); ++index) {
           if (index != 0) expect(",");
           input.fields.emplace(transition->parameters[index].name,
-                               initial_value(transition->parameters[index].type));
+                               initial_value(*transition->parameters[index].type));
         }
         expect(")");
         expect("@");

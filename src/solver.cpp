@@ -326,7 +326,7 @@ enumerate_parameter_tuples(const std::vector<Parameter>& parameters,
   std::vector<std::map<std::string, Value, std::less<>>> tuples(1U);
   for (const Parameter& parameter : parameters) {
     const std::optional<std::vector<Value>> domain =
-        generate_static_constraint_domain(parameter.type, types);
+        generate_static_constraint_domain(*parameter.type, types);
     if (!domain || domain->empty() ||
         tuples.size() > finite_domain_value_limit / domain->size()) {
       return std::nullopt;
@@ -422,7 +422,7 @@ std::vector<OccurrenceInput> generate_single_candidate_inputs(
       for (std::size_t param_idx = 0; param_idx < member.parameters.size();
            ++param_idx) {
         const auto domain = generate_static_constraint_domain(
-            member.parameters[param_idx].type, program.types);
+            *member.parameters[param_idx].type, program.types);
         if (!domain || domain->empty()) {
           enumerable = false;
           break;

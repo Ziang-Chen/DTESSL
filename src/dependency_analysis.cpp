@@ -173,8 +173,8 @@ void verify_relations_and_functions(Program::Impl& program) {
       [](const State& state) { return state.initial; }) == 1;
   for (const State& state : program.states) {
     for (const Field& field : state.fields) {
-      relation_state_types.insert_or_assign(state_key(state.context, field.name), field.type);
-      if (one_initial_state) relation_state_types.insert_or_assign(field.name, field.type);
+      relation_state_types.insert_or_assign(state_key(state.context, field.name), *field.type);
+      if (one_initial_state) relation_state_types.insert_or_assign(field.name, *field.type);
     }
   }
   std::set<std::string, std::less<>> uncacheable_relations;
@@ -198,17 +198,17 @@ void verify_relations_and_functions(Program::Impl& program) {
       const DataType actual = infer_type(relation.derived_expression,
                                          scoped_relation_state, {}, {},
                                          program.types);
-      if (actual != relation.type) {
+      if (actual != *relation.type) {
         throw Error("derived relation '" + name + "' expression has type '" +
                         type_identity(actual) + "', expected '" +
-                        type_identity(relation.type) + "'",
+                        type_identity(*relation.type) + "'",
                     relation.line, relation.column);
       }
       continue;
     }
     TypeEnvironment parameters;
     for (const Parameter& parameter : relation.parameters) {
-      parameters.emplace(parameter.name, parameter.type);
+      parameters.emplace(parameter.name, *parameter.type);
     }
     for (const ComprehensionClause& clause : relation.clauses) {
       walk_expression(clause.expression, record_dependency);
@@ -302,13 +302,13 @@ void verify_relations_and_functions(Program::Impl& program) {
     }
     TypeEnvironment parameters;
     for (const Parameter& parameter : function.parameters) {
-      if (!parameters.emplace(parameter.name, parameter.type).second) {
+      if (!parameters.emplace(parameter.name, *parameter.type).second) {
         throw Error("duplicate function parameter '" + parameter.name + "'",
                     parameter.line, parameter.column);
       }
     }
     verify_pure_expression(program, function.body, &call_graph[name]);
-    if (infer_type(function.body, {}, {}, parameters, program.types) != function.result) {
+    if (infer_type(function.body, {}, {}, parameters, program.types) != *function.result) {
       throw Error("function '" + name + "' body has the wrong result type",
                   function.line, function.column);
     }

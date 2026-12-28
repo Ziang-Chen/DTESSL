@@ -34,7 +34,7 @@ struct CompactTransitionDeclaration {
 struct CompactFieldInitialization {
   std::string state;
   std::string field;
-  DataType type;
+  TypeRef type;
   Value value;
   std::size_t line{0};
   std::size_t column{0};

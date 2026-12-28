@@ -1,6 +1,6 @@
 #pragma once
 
-#include "type_model.hpp"
+#include "type_ref.hpp"
 #include "lexer.hpp"
 
 namespace dtessl::internal {
@@ -25,6 +25,7 @@ class TypeParser {
 
   enum class TypeSite { Declaration, Argument };
   DataType type(TypeSite site = TypeSite::Declaration, std::size_t depth = 0);
+  TypeRef declared_type();
   Value initial_value(const DataType& expected_type);
 
   std::vector<Token> tokens_;

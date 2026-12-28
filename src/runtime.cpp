@@ -583,10 +583,10 @@ ParallelStepResult Engine::step_inputs_at(
         for (const Assignment& assignment : target.assignments) {
           Value value = evaluate(assignment.value, environment);
           const Field& field = find_field(target_state, assignment.field);
-          if (!value_matches_base_type(value, field.type, program.types)) {
+          if (!value_matches_base_type(value, *field.type, program.types)) {
             throw Error("assignment to '" + assignment.field + "' has the wrong type");
           }
-          if (!static_type_constraint_accepts(value, field.type, program.types)) {
+          if (!static_type_constraint_accepts(value, *field.type, program.types)) {
             throw Error("assignment to '" + assignment.field +
                         "' leaves its finite domain");
           }
@@ -762,7 +762,7 @@ ParallelStepResult Engine::step_inputs_at(
     // Admission applies to the final owned fields, after all proposals merge.
     // Check before publishing any state, round, trace or causal-writer updates.
     for (const Field& field : state.fields) {
-      if (!static_type_constraint_accepts(local.at(field.name), field.type,
+      if (!static_type_constraint_accepts(local.at(field.name), *field.type,
                                           program.types)) {
         throw Error("field '" + state_key(context, field.name) +
                     "' leaves its finite domain after merge");

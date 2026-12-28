@@ -1,4 +1,5 @@
 #include "evaluation.hpp"
+#include "type_model.hpp"
 #include "value_order.hpp"
 
 #include <functional>
@@ -57,13 +58,13 @@ bool relation_membership(const RelationDeclaration& declaration,
   RelationContextScope context_scope(environment, declaration);
   if (declaration.derived_expression) {
     const Value relation = materialize_relation(declaration, environment);
-    const ValueTuple target = declaration.type.direct_relation_row
+    const ValueTuple target = declaration.type->direct_relation_row
                                   ? ValueTuple{{subject}}
                                   : subject.as_tuple();
     return relation_contains_row(relation.as_relation(), target);
   }
   std::span<const Value> arguments;
-  if (declaration.parameters.size() == 1U && declaration.type.direct_relation_row) {
+  if (declaration.parameters.size() == 1U && declaration.type->direct_relation_row) {
     arguments = {&subject, 1};
   } else {
     if (subject.kind() != Value::Kind::Tuple ||
@@ -195,7 +196,7 @@ Value materialize_relation(const RelationDeclaration& declaration,
   for (const Parameter& parameter : declaration.parameters) {
     tuple->children.push_back(make_name(parameter.name));
   }
-  tuple->resolved_type = DataType(DataType::Kind::Tuple, declaration.type.elements);
+  tuple->resolved_type = DataType(DataType::Kind::Tuple, declaration.type->elements);
   plan->left = declaration.parameters.size() == 1U ? tuple->children.front() : tuple;
 
   std::set<std::string, std::less<>> generated;
@@ -205,7 +206,7 @@ Value materialize_relation(const RelationDeclaration& declaration,
   std::vector<ComprehensionClause> completed;
   for (const Parameter& parameter : declaration.parameters) {
     if (generated.contains(parameter.name)) continue;
-    const auto values = generate_static_constraint_domain(parameter.type, *active_types);
+    const auto values = generate_static_constraint_domain(*parameter.type, *active_types);
     if (!values) throw Error("relation parameter has no finite generator");
     auto literal = make_literal(Value(ValueSet{*values}));
     completed.push_back(ComprehensionClause{
@@ -255,7 +256,7 @@ bool visit_collection_expression(const ExprPtr& expression,
       const Value relation = materialize_relation(found->second, environment);
       for (const ValueTuple& row : relation.as_relation().rows) {
         if (++work > relation_work_limit) throw Error("relation enumeration exceeds work budget");
-        const Value item = found->second.type.direct_relation_row
+        const Value item = found->second.type->direct_relation_row
                                ? row.fields.front()
                                : Value(row);
         if (visitor(item)) return true;
