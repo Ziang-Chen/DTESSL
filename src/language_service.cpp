@@ -1,4 +1,5 @@
 #include "dtessl/language_service.hpp"
+#include "lexer.hpp"
 
 #include "dtessl/dtessl.hpp"
 
@@ -21,9 +22,7 @@ std::string_view syntax_class_name(SyntaxClass value) noexcept {
   return "identifier";
 }
 
-namespace {
-
-SourcePosition position_at(std::string_view source, std::size_t offset) {
+SourcePosition internal::position_at(std::string_view source, std::size_t offset) {
   if (offset > source.size()) throw Error("source position is outside the document");
   SourcePosition position{1, 1, offset};
   for (std::size_t index = 0; index < offset; ++index) {
@@ -37,8 +36,10 @@ SourcePosition position_at(std::string_view source, std::size_t offset) {
   return position;
 }
 
+namespace {
+
 void validate_position(std::string_view source, const SourcePosition& position) {
-  const SourcePosition canonical = position_at(source, position.offset);
+  const SourcePosition canonical = internal::position_at(source, position.offset);
   if (canonical.line != position.line || canonical.column != position.column) {
     throw Error("text edit line/column does not match its byte offset");
   }

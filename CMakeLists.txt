@@ -9,55 +9,41 @@ endif()
 option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 
 add_library(dtessl
-  # Let Make start the long-running units while the smaller passes compile.
-  src/runtime.cpp
-  src/round_preparation.cpp
-  src/procedure_runtime.cpp
-  src/trace_replay.cpp
-  src/trace_claims.cpp
   src/solver.cpp
-  src/solver_expansion.cpp
-  src/solver_obligations.cpp
-  src/counterexample.cpp
-  src/semantic_descriptor.cpp
-  src/exact_numeric.cpp
-  src/value.cpp
-  src/frontend.cpp
-  src/lexer.cpp
-  src/parser.cpp
-  src/type_parser.cpp
-  src/declaration_parser.cpp
-  src/expression_ast.cpp
-  src/expression_parser.cpp
-  src/state_parser.cpp
-  src/transition_parser.cpp
-  src/trace_parser.cpp
-  src/compact_parser.cpp
-  src/lowering.cpp
-  src/compact_lowering.cpp
-  src/verifier.cpp
-  src/type_system.cpp
-  src/expression_types.cpp
-  src/collection_types.cpp
-  src/constructor_types.cpp
-  src/relation_types.cpp
-  src/dependency_analysis.cpp
-  src/action_verifier.cpp
   src/program_index.cpp
-  src/route_verifier.cpp
   src/evaluator.cpp
-  src/collection_evaluator.cpp
-  src/relation_algebra.cpp
-  src/action_plan.cpp
-  src/semantics.cpp
-  src/relation_semantics.cpp
-  src/capture_semantics.cpp
-  src/trace_semantics.cpp
-  src/monitor_semantics.cpp
-  src/language_service.cpp
   src/embedding.cpp
-  src/backend.cpp
-  src/value_codec.cpp)
+  src/backend.cpp)
+
+# Group passes with similar dependencies. Keep the runtime, search and trace
+# readers separate from the concrete type model so edits stay local.
+set_target_properties(dtessl PROPERTIES UNITY_BUILD_MODE GROUP)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_UNITY_BUILD)
+  set_property(TARGET dtessl PROPERTY UNITY_BUILD ON)
+endif()
+function(dtessl_group name)
+  target_sources(dtessl PRIVATE ${ARGN})
+  set_source_files_properties(${ARGN} PROPERTIES UNITY_GROUP "${name}")
+endfunction()
+# Keep the descriptor independent and schedule this longer compile with the groups.
+dtessl_group(descriptor src/semantic_descriptor.cpp)
+dtessl_group(engine src/runtime.cpp src/round_preparation.cpp)
+dtessl_group(replay src/procedure_runtime.cpp src/trace_replay.cpp src/trace_claims.cpp)
+dtessl_group(expansion src/solver_expansion.cpp src/solver_obligations.cpp src/counterexample.cpp)
+dtessl_group(lexing src/frontend.cpp src/lexer.cpp src/parser.cpp src/language_service.cpp)
+dtessl_group(syntax src/transition_parser.cpp src/trace_parser.cpp src/lowering.cpp)
+dtessl_group(types src/type_system.cpp src/type_parser.cpp src/declaration_parser.cpp)
+dtessl_group(expressions src/expression_parser.cpp src/state_parser.cpp)
+dtessl_group(compact src/compact_parser.cpp src/compact_lowering.cpp)
+dtessl_group(inference src/expression_types.cpp src/collection_types.cpp
+             src/constructor_types.cpp src/relation_types.cpp)
+dtessl_group(verification src/verifier.cpp src/dependency_analysis.cpp
+             src/action_verifier.cpp src/route_verifier.cpp)
+dtessl_group(collections src/relation_semantics.cpp src/collection_evaluator.cpp src/semantics.cpp)
+dtessl_group(traces src/capture_semantics.cpp src/trace_semantics.cpp src/monitor_semantics.cpp)
+dtessl_group(values src/value.cpp src/exact_numeric.cpp src/value_codec.cpp)
+dtessl_group(actions src/expression_ast.cpp src/action_plan.cpp src/relation_algebra.cpp)
+
 # Only passes that need Program::Impl include internal_ast.hpp.
 #   type_parser       shared type syntax, domains and typed initial values
 #   expression_ast    expression and temporal node construction
@@ -536,4 +522,3 @@ if(DTESSL_BUILD_TESTS)
                        PASS_REGULAR_EXPRESSION "^verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
   dtessl_verification_test(concurrent_swap_atomic_bag_counterexample concurrent)
 endif()
-target_precompile_headers(dtessl PRIVATE <dtessl/dtessl.hpp> <algorithm> <functional> <unordered_set>)

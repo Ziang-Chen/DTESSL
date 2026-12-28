@@ -15,20 +15,6 @@ const std::shared_ptr<const Program::Impl>& Program::implementation() const noex
 
 namespace {
 
-SourcePosition position_at(std::string_view source, std::size_t offset) {
-  if (offset > source.size()) throw Error("source position is outside the document");
-  SourcePosition position{1, 1, offset};
-  for (std::size_t index = 0; index < offset; ++index) {
-    if (source[index] == '\n') {
-      ++position.line;
-      position.column = 1;
-    } else {
-      ++position.column;
-    }
-  }
-  return position;
-}
-
 SourcePosition position_from_line_column(std::string_view source, std::size_t line,
                                          std::size_t column) {
   if (line == 0 || column == 0) return position_at(source, 0);

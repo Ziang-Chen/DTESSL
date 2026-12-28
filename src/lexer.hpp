@@ -15,6 +15,7 @@ struct Token {
   std::size_t length{0};
 };
 
+SourcePosition position_at(std::string_view source, std::size_t offset);
 [[noreturn]] void fail(const Token& token, const std::string& message);
 std::vector<Token> lex(std::string_view source, std::vector<HighlightToken>* highlights = nullptr);
 
