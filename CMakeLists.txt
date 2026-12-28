@@ -16,6 +16,9 @@ add_library(dtessl
   src/trace_replay.cpp
   src/trace_claims.cpp
   src/solver.cpp
+  src/solver_expansion.cpp
+  src/solver_obligations.cpp
+  src/counterexample.cpp
   src/semantic_descriptor.cpp
   src/exact_numeric.cpp
   src/value.cpp
@@ -78,7 +81,10 @@ add_library(dtessl
 #   capture_semantics occurrence/causal/temporal capture selection
 #   trace_semantics   finite trace interpretation
 #   monitor_semantics incremental temporal automata
-#   solver            EmbeddingExpand x ClaimMonitor exploration
+#   solver            product exploration and witness paths
+#   solver_expansion  finite inputs, round admission and base graph cache
+#   solver_obligations time dependencies and transition monitors
+#   counterexample    independent replay of finite, terminal and lasso witnesses
 #   backend           feature/projection negotiation
 configure_file(include/dtessl/version.hpp.in
                generated/dtessl/version.hpp
@@ -110,7 +116,7 @@ if(DTESSL_BUILD_TESTS)
   endforeach()
   add_executable(dtessl_solver_tests tests/solver_regression.cpp)
   target_link_libraries(dtessl_solver_tests PRIVATE dtessl)
-  foreach(suite IN ITEMS boundaries witnesses budget)
+  foreach(suite IN ITEMS boundaries witnesses budget branching_lasso)
     add_test(NAME dtessl.solver_${suite}
              COMMAND dtessl_solver_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/claims" ${suite})
   endforeach()

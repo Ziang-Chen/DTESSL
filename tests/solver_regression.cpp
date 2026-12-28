@@ -32,6 +32,64 @@ void reject(Test attempt, std::string_view message) {
   throw Error(std::string(message));
 }
 
+// Each state has an earlier edge to Done. The prefix, both cycle edges
+// and the loop entry must survive branching and a previous bounded search.
+void check_branching_lasso(SolverEncoding encoding) {
+  const auto program = parse(R"(state Root @ sys initial:
+  done: bool = false
+state Waiting @ sys:
+  done: bool = false
+state Pending @ sys:
+  done: bool = false
+state Done @ sys:
+  done: bool = true
+transition Finish():
+  case root (Root @ sys) -> (Done @ sys):
+    where:
+      true
+  case wait (Waiting @ sys) -> (Done @ sys):
+    where:
+      true
+  case pending (Pending @ sys) -> (Done @ sys):
+    where:
+      true
+transition Go():
+  case enter (Root @ sys) -> (Waiting @ sys):
+    where:
+      true
+  case forward (Waiting @ sys) -> (Pending @ sys):
+    where:
+      true
+  case back (Pending @ sys) -> (Waiting @ sys):
+    where:
+      true
+procedure P @ sys:
+  initial (Root @ sys)
+Claim Completes @ procedure P:
+  eventually(done)
+)");
+  const auto other = encoding == SolverEncoding::DenseIds
+      ? SolverEncoding::ReferenceStrings : SolverEncoding::DenseIds;
+  Solver solver(program, encoding);
+  SolverLimits small;
+  small.max_embeddings = 2;
+  require(solver.verify_claim("Completes", small).status == Status::BoundedVerified,
+          "a truncated branch fabricated a cycle");
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    auto result = solver.verify_claim("Completes");
+    const auto& path = result.counterexample;
+    require(result.witness_kind == CounterexampleKind::Lasso && result.loop_start == 1U &&
+                path.size() == 4 && path[1].transition == "Go.enter" &&
+                path[2].transition == "Go.forward" && path[3].transition == "Go.back",
+            "branching lasso selected the wrong predecessor or closing edge");
+    require(validate_counterexample(program, "Completes", {}, result, other).rounds.size() == 3,
+            "branching lasso did not replay across encodings");
+    result.counterexample[2].transition = "Finish.wait";
+    reject([&] { (void)validate_counterexample(program, "Completes", {}, result, other); },
+           "accepted an edge from the wrong branch");
+  }
+}
+
 void check_witnesses(const std::string& dir, SolverEncoding encoding) {
   using Kind = CounterexampleKind;
   const auto source = fixture(dir, "safety_counterexample.dtessl");
@@ -357,6 +415,8 @@ int main(int argc, char** argv) try {
       check_deadlines(encoding);
     } else if (suite == "witnesses") {
       check_witnesses(argv[1], encoding);
+    } else if (suite == "branching_lasso") {
+      check_branching_lasso(encoding);
     } else if (suite == "budget") {
       check_candidate_budget(encoding);
     } else {
