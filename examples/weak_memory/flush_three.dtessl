@@ -1,0 +1,68 @@
+// Three interchangeable writers. Once all stores have issued, polling can
+// indefinitely interrupt draining. All three Flush families need strong fairness.
+state Memory @ mem initial:
+  busy: bool = false
+  queued0: bool = false
+  visible0: bool = false
+  queued1: bool = false
+  visible1: bool = false
+  queued2: bool = false
+  visible2: bool = false
+
+transition Store0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not queued0
+    set @ mem:
+      queued0 = true
+
+transition Flush0():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued0 and not visible0 and not busy
+    set @ mem:
+      visible0 = true
+
+transition Store1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not queued1
+    set @ mem:
+      queued1 = true
+
+transition Flush1():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued1 and not visible1 and not busy
+    set @ mem:
+      visible1 = true
+
+transition Store2():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      not queued2
+    set @ mem:
+      queued2 = true
+
+transition Flush2():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued2 and not visible2 and not busy
+    set @ mem:
+      visible2 = true
+
+transition Poll():
+  case step (Memory @ mem) -> (Memory @ mem):
+    where:
+      queued0 and queued1 and queued2
+    set @ mem:
+      busy = not before.busy
+
+procedure Run @ mem:
+  initial (Memory @ mem)
+
+Claim Drains @ procedure Run:
+  eventually(visible0 and visible1 and visible2)
+
+Claim Ordered @ procedure Run:
+  always((not visible0 or queued0) and (not visible1 or queued1) and (not visible2 or queued2))

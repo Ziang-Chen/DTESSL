@@ -231,18 +231,144 @@ Claim Safe @ procedure P:
       }
       const bool bad = (reachable & 8U) != 0;
       failures += bad ? 1U : 0U;
-      for (unsigned mode = 0; mode < 4; ++mode) {
+      for (unsigned mode = 0; mode < 6; ++mode) {
         SolverLimits limits;
-        limits.partial_order_reduction = (mode & 1U) != 0;
-        if (mode & 2U) limits.symmetry = {{"left", "right"}, {"x", "y"}};
+        limits.partial_order_reduction = mode == 1 || mode == 3;
+        limits.dynamic_partial_order_reduction = mode >= 4;
+        if (mode == 2 || mode == 3 || mode == 5)
+          limits.symmetry = {{"left", "right"}, {"x", "y"}};
         const auto r =
             expect(p, solver, "Safe", bad ? Status::Counterexample : Status::Verified, limits);
-        if (mode & 1U) check(r.por_pruned_edges > 0, "missed independent launch");
+        if (limits.partial_order_reduction)
+          check(r.por_pruned_edges > 0, "missed independent launch");
         if (mode == 2U) check(r.symmetry_pruned_edges > 0, "missed mirrored launch");
       }
     }
     check(failures > 0 && failures < 256, "degenerate oracle");
-    std::cout << "reduction models=256 modes=4 mismatches=0 unsafe=" << failures << '\n';
+    std::cout << "reduction models=256 modes=6 mismatches=0 unsafe=" << failures << '\n';
+  }
+
+  void combined() const {
+    // Three independent launches lead to a two-vertex graph. Enumerate
+    // all graphs and exit masks. A bad infinite run recurs in {0}, {1}
+    // or {0,1}. Check these three sets without calling the Solver.
+    std::size_t queries = 0, lassos = 0, deadlocks = 0;
+    for (unsigned edges = 0; edges < 16; ++edges) {
+      for (unsigned exits = 0; exits < 4; ++exits) {
+        std::ostringstream out;
+        out << "state S @ sys initial:\n  a: bool = false\n  b: bool = false\n"
+               "  c: bool = false\n  v: bool = false\n  done: bool = false\n";
+        const auto emit = [&](std::string id, std::string guard, std::string update) {
+          out << "transition " << id << "():\n  case go (S @ sys) -> (S @ sys):\n"
+              << "    where:\n      " << guard << "\n    set @ sys:\n      " << update << '\n';
+        };
+        for (const std::string flag : {"a", "b", "c"}) {
+          emit("Launch" + flag, "not " + flag, flag + " = true");
+        }
+        const std::string gate = "a and b and c and ";
+        for (unsigned i = 0; i < 4; ++i) {
+          if (edges & (1U << i)) {
+            emit("Jump" + std::to_string(i), gate + (i < 2 ? "not v" : "v"),
+                 i & 1U ? "v = true" : "v = false");
+          }
+        }
+        const char* guards[]{"false", "not v", "v", "true"};
+        emit("Grant", gate + guards[exits], "done = true");
+        out << "procedure P @ sys:\n  initial (S @ sys)\nClaim F @ procedure P:\n  "
+               "eventually(done)\n";
+        const auto p = parse(out.str());
+        Solver solver(p, encoding);
+        for (unsigned fair = 0; fair < 3; ++fair) {
+          const bool reach1 = edges & 2U;
+          const bool dead =
+              (!(edges & 3U) && !(exits & 1U)) || (reach1 && !(edges & 12U) && !(exits & 2U));
+          const bool loop0 = (edges & 1U) && (!fair || !(exits & 1U));
+          const bool loop1 = reach1 && (edges & 8U) && (!fair || !(exits & 2U));
+          const bool both =
+              reach1 && (edges & 4U) && (!fair || (fair == 1 ? exits != 3 : exits == 0));
+          const bool failed = dead || loop0 || loop1 || both;
+          for (unsigned mode = 0; mode < 6; ++mode) {
+            SolverLimits opts;
+            if (fair == 1) opts.weak_fair = {"Grant"};
+            if (fair == 2) opts.strong_fair = {"Grant"};
+            if (mode % 3 == 1) opts.partial_order_reduction = true;
+            if (mode % 3 == 2) opts.dynamic_partial_order_reduction = true;
+            if (mode >= 3) opts.symmetry_group = {{"a"}, {"b"}, {"c"}};
+            auto r = expect(p, solver, "F", failed ? Status::Counterexample : Status::Verified,
+                            opts);
+            if (dead) {
+              check(r.witness_kind == CounterexampleKind::Deadlock, "lost deadlock");
+              ++deadlocks;
+            } else if (failed) {
+              check(r.witness_kind == CounterexampleKind::Lasso, "lost fair cycle");
+              ++lassos;
+            }
+            if (mode % 3 == 2) check(r.dpor_pruned_edges > 0, "DPOR inactive");
+            if (mode == 3) check(r.symmetry_pruned_edges > 0, "S3 inactive");
+            ++queries;
+          }
+        }
+      }
+    }
+    std::cout << "combined models=64 queries=" << queries << " lassos=" << lassos
+              << " deadlocks=" << deadlocks << " mismatches=0\n";
+    check(queries == 1152 && deadlocks && lassos, "incomplete combination coverage");
+  }
+
+  void group() const {
+    const auto p = parse(load(dir, "flush_three"));
+    Solver solver(p, encoding);
+    SolverLimits opts;
+    opts.symmetry_group = {
+        {"queued0", "visible0"}, {"queued1", "visible1"}, {"queued2", "visible2"}};
+    opts.dynamic_partial_order_reduction = true;
+    auto weak = opts;
+    weak.weak_fair = {"Flush0", "Flush1", "Flush2"};
+    auto strong = opts;
+    strong.strong_fair = weak.weak_fair;
+    auto r = expect(p, solver, "Drains", Status::Counterexample, weak);
+    check(r.symmetry_pruned_edges && r.dpor_pruned_edges && r.explored_embeddings == 10,
+          "combined symmetry and DPOR inactive");
+    expect(p, solver, "Drains", Status::Verified, strong);
+    r.limits = strong;
+    rejected([&] { (void)validate_counterexample(p, "Drains", strong, r, opposite); },
+             "fairness");
+    strong.strong_fair.pop_back();
+    rejected([&] { (void)solver.verify_claim("Drains", strong); }, "fairness");
+    auto cap = weak;
+    cap.max_dpor_probes = 1;
+    auto fallback = expect(p, solver, "Drains", Status::Counterexample, cap);
+    check(
+        fallback.dpor_fallbacks && fallback.dpor_probes == 1 && !fallback.coverage.truncated(),
+        "probe exhaustion changed coverage");
+    cap.max_embeddings = 1;
+    expect(p, solver, "Drains", Status::BoundedVerified, cap);
+    cap = opts;
+    cap.max_depth = 1;
+    expect(p, solver, "Drains", Status::BoundedVerified, cap);
+    cap = opts;
+    cap.max_round_candidates = 1;
+    expect(p, solver, "Drains", Status::BoundedVerified, cap);
+    cap = opts;
+    cap.partial_order_reduction = true;
+    rejected([&] { (void)solver.verify_claim("Drains", cap); }, "either");
+    cap = opts;
+    cap.symmetry_group.back().pop_back();
+    rejected([&] { (void)solver.verify_claim("Drains", cap); }, "equal nonempty");
+    cap = opts;
+    cap.symmetry_group.back()[1] = "busy";
+    rejected([&] { (void)solver.verify_claim("Drains", cap); }, "Claim");
+    auto pair = parse(load(dir, "sb_buffered"));
+    const auto accesses = transition_dependencies(pair);
+    check(accesses.size() == 6 && !accesses[0].conflicts_with(accesses[3]) &&
+              accesses[1].conflicts_with(accesses[5]) && accesses[1].writes.contains("x") &&
+              accesses[5].reads.contains("x"),
+          "wrong transition footprint");
+    SolverLimits dynamic;
+    dynamic.dynamic_partial_order_reduction = true;
+    const auto bad =
+        expect(pair, Solver(pair, encoding), "NoBothZero", Status::Counterexample, dynamic);
+    check(bad.dpor_backtracks && bad.dpor_pruned_edges, "missing dynamic backtrack");
   }
 
   void boundaries() const {
@@ -254,12 +380,12 @@ Claim Safe @ procedure P:
     limits.symmetry = {{"x", "y"}, {"issued0", "issued1"}, {"read0", "read1"}, {"r0", "r1"}};
     limits.partial_order_reduction = true;
     rejected([&] { (void)solver.verify_claim("Left", limits); }, "changes the Claim");
-    rejected([&] { (void)solver.verify_claim("BothVisible", limits); }, "always");
+    expect(p, solver, "BothVisible", Status::Verified, limits);
     const auto reject = [&](std::string_view reason) {
       rejected([&] { (void)solver.verify_claim("NoBothZero", limits); }, reason);
     };
     limits.weak_fair = {"Store0"};
-    reject("without fairness");
+    reject("fairness");
     limits.weak_fair.clear();
     limits.profile = Profile::OpenEvent;
     reject("single-transition");
@@ -318,6 +444,12 @@ Claim Safe @ procedure P:
         expect(conflict, Solver(conflict, encoding), "Safe", Status::Counterexample, por);
     check(bad.por_pruned_edges == 0 && bad.counterexample[1].transition == "Enable.go",
           "ignored disabled dependency or visible step");
+    SolverLimits dynamic;
+    dynamic.dynamic_partial_order_reduction = true;
+    const auto raced =
+        expect(conflict, Solver(conflict, encoding), "Safe", Status::Counterexample, dynamic);
+    check(raced.dpor_backtracks && raced.counterexample[1].transition == "Enable.go",
+          "DPOR missed a race after an independent prefix");
   }
 };
 }  // namespace
@@ -329,7 +461,11 @@ int main(int argc, char** argv) try {
     Runner run{argv[1], encoding,
                encoding == SolverEncoding::DenseIds ? SolverEncoding::ReferenceStrings
                                                     : SolverEncoding::DenseIds};
-    if (suite == "litmus")
+    if (suite == "combined")
+      run.combined();
+    else if (suite == "group")
+      run.group();
+    else if (suite == "litmus")
       run.litmus();
     else if (suite == "fairness")
       run.fairness();

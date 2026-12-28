@@ -16,7 +16,9 @@ struct ReductionPlan {
   std::map<std::string, TransitionDependencies> dependencies;
   std::set<std::string> progress, invisible;
   std::set<std::string> movers;
-  std::vector<std::pair<std::string, std::string>> swaps;
+  std::vector<std::vector<std::string>> instances;
+  std::vector<std::string> fixed;
+  [[nodiscard]] std::string orbit(const Embedding& embedding) const;
 };
 
 ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclaration& claim,

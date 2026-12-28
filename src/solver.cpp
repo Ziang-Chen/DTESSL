@@ -375,7 +375,7 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
       // Admission includes edges leaving the waiting subgraph, even when a
       // storage cap prevented us from retaining their target.
       auto& enabled = nodes[cursor].enabled;
-      if (!expansion.expanded) {
+      if (!expansion.expanded || reduction.requested) {
         enabled = fair_enabled_at(program, *claim, limits, base_cache.engines[base_index]);
       } else {
         enabled.resize(fair_count(limits));

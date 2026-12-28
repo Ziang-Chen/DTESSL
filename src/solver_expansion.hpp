@@ -32,8 +32,7 @@ struct ExpandedRoundStep {
 std::vector<ExpandedRoundStep> enumerate_rounds(
     const Program::Impl& program, const ClaimDeclaration& claim,
     SolverExplorationProfile profile, std::size_t effective_max_batch_size,
-    std::size_t max_round_candidates, const Engine& base_engine,
-    EnumerationStatus& expansion);
+    std::size_t max_round_candidates, const Engine& base_engine, EnumerationStatus& expansion);
 
 void reduce_dynamic(const Program::Impl& program, const ClaimDeclaration& claim,
                     const ReductionPlan& plan, std::vector<ExpandedRoundStep>& steps,
@@ -48,18 +47,16 @@ struct CachedEmbeddingExpansion : EnumerationStatus {
 
 struct BaseGraphCache {
   EmbeddingStore embeddings;
+  std::set<std::string> orbits;
   std::vector<Engine> engines;
   std::vector<CachedEmbeddingExpansion> expansions;
 };
 
-void expand_base_embedding(const Program::Impl& program,
-                           const ClaimDeclaration& claim,
+void expand_base_embedding(const Program::Impl& program, const ClaimDeclaration& claim,
                            SolverExplorationProfile profile,
                            std::size_t effective_max_batch_size,
-                           std::size_t max_round_candidates,
-                           BaseGraphCache& base_cache,
-                           std::size_t embedding_index,
-                           std::size_t max_base_embeddings,
+                           std::size_t max_round_candidates, BaseGraphCache& base_cache,
+                           std::size_t embedding_index, std::size_t max_base_embeddings,
                            const ReductionPlan& plan, ClaimSolveResult& result);
 
 }  // namespace dtessl::internal

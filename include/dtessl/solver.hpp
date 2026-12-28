@@ -48,12 +48,15 @@ struct SolverLimits {
   std::vector<std::string> weak_fair{};
   std::vector<std::string> strong_fair{};
 
-  // Opt-in safety reductions. Disjoint field pairs form one simultaneous
+  // Opt-in reductions. Disjoint field pairs form one simultaneous
   // permutation. The solver checks the transition system and property.
   bool partial_order_reduction{false};
   bool dynamic_partial_order_reduction{false};
   std::size_t max_dpor_probes{16384};
   std::vector<std::pair<std::string, std::string>> symmetry{};
+
+  // Each row names one instance. All rows have the same layout.
+  std::vector<std::vector<std::string>> symmetry_group{};
 
   friend bool operator==(const SolverLimits&, const SolverLimits&) = default;
 };

@@ -24,6 +24,15 @@ struct Signature {
   const Renaming& fields;
   Names reads{};
 
+  // Normalize associative Boolean operands as a multiset. Only total,
+  // side-effect-free predicates reach this comparison.
+  static std::string combine(const std::string& op, std::vector<std::string> parts) {
+    std::sort(parts.begin(), parts.end());
+    std::string result = "(" + op;
+    for (const auto& part : parts) result += " " + part;
+    return result + ")";
+  }
+
   std::string expr(const ExprPtr& e) {
     if (!e) throw Error("missing reduction expression");
     if (e->kind == Expr::Kind::Literal && e->literal->kind() == Value::Kind::Bool) {
@@ -36,8 +45,19 @@ struct Signature {
       return "$" + fields.at(name);
     }
     if (e->kind == Expr::Kind::Unary && e->text == "not") return "!" + expr(e->left);
-    if ((e->kind == Expr::Kind::Binary &&
-         (e->text == "and" || e->text == "or" || e->text == "->")) ||
+    if (e->kind == Expr::Kind::Binary && (e->text == "and" || e->text == "or")) {
+      std::vector<std::string> parts;
+      const auto add = [&](auto& self, const ExprPtr& node) -> void {
+        if (node->kind == Expr::Kind::Binary && node->text == e->text) {
+          self(self, node->left);
+          self(self, node->right);
+        } else
+          parts.push_back(expr(node));
+      };
+      add(add, e);
+      return combine(e->text, std::move(parts));
+    }
+    if ((e->kind == Expr::Kind::Binary && e->text == "->") ||
         (e->kind == Expr::Kind::RelationMatch && (e->text == "=" || e->text == "!="))) {
       return binary(e->text, expr(e->left), expr(e->right));
     }
@@ -49,8 +69,16 @@ struct Signature {
     if (term && term->kind == Kind::Atom) return expr(term->atom);
     if (term && term->kind == Kind::Not) return "!" + property(term->left);
     if (term && (term->kind == Kind::And || term->kind == Kind::Or)) {
-      return binary(term->kind == Kind::And ? "and" : "or", property(term->left),
-                    property(term->right));
+      std::vector<std::string> parts;
+      const auto add = [&](auto& self, const TemporalExprPtr& node) -> void {
+        if (node->kind == term->kind) {
+          self(self, node->left);
+          self(self, node->right);
+        } else
+          parts.push_back(property(node));
+      };
+      add(add, term);
+      return combine(term->kind == Kind::And ? "and" : "or", std::move(parts));
     }
     throw Error("reduction requires a history-free safety predicate");
   }
@@ -116,23 +144,40 @@ bool mover(const Action& a, const std::vector<Action>& actions, const Names& vis
 
 }  // namespace
 
+std::string ReductionPlan::orbit(const Embedding& embedding) const {
+  std::string key;
+  const auto bit = [&](const auto& name) {
+    return embedding.values.at(name).as_bool() ? '1' : '0';
+  };
+  for (const auto& name : fixed) key += bit(name);
+  std::vector<std::string> rows;
+  for (const auto& instance : instances) {
+    auto& row = rows.emplace_back();
+    for (const auto& name : instance) row += bit(name);
+  }
+  std::sort(rows.begin(), rows.end());
+  for (const auto& row : rows) key += row;
+  return key;
+}
+
 ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclaration& claim,
                               const SolverLimits& limits) {
   ReductionPlan plan;
   if (!limits.partial_order_reduction && !limits.dynamic_partial_order_reduction &&
-      limits.symmetry.empty()) return plan;
+      limits.symmetry.empty() && limits.symmetry_group.empty())
+    return plan;
   if (limits.partial_order_reduction && limits.dynamic_partial_order_reduction)
     throw Error("select either --por or --dpor");
   if (!limits.max_dpor_probes) throw Error("max-dpor-probes must be positive");
   plan.requested = true;
   if (limits.profile != SolverExplorationProfile::SingleTransition ||
-      !limits.weak_fair.empty() || !limits.strong_fair.empty() ||
       claim.target_kind != ClaimDeclaration::TargetKind::Procedure || !claim.property ||
-      claim.property->kind != TemporalExpr::Kind::Always || program.states.size() != 1 ||
-      !program.states.front().invariants.empty()) {
+      (claim.property->kind != TemporalExpr::Kind::Always &&
+       claim.property->kind != TemporalExpr::Kind::Eventually) ||
+      program.states.size() != 1 || !program.states.front().invariants.empty()) {
     throw Error(
-        "reductions require single-transition, one flat state and an always "
-        "procedure Claim without fairness, invariants or history");
+        "reductions require single-transition, one flat state and an always or eventually "
+        "procedure Claim without invariants or history");
   }
   const auto& state = program.states.front();
   Renaming identity;
@@ -142,25 +187,43 @@ ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclarati
     }
     identity.emplace(field.name, field.name);
   }
-  Renaming permutation = identity;
+  plan.liveness = claim.property->kind == TemporalExpr::Kind::Eventually;
+  plan.instances = limits.symmetry_group;
+  if (!limits.symmetry.empty()) {
+    if (!plan.instances.empty()) throw Error("select one symmetry format");
+    plan.instances.resize(2);
+    for (const auto& [left, right] : limits.symmetry) {
+      plan.instances[0].push_back(left);
+      plan.instances[1].push_back(right);
+    }
+  }
+  if (plan.instances.size() == 1) throw Error("symmetry needs at least two instances");
   Names used;
-  for (const auto& [left, right] : limits.symmetry) {
-    if (!identity.contains(left) || !identity.contains(right) || !used.insert(left).second ||
-        !used.insert(right).second) {
-      throw Error("symmetry needs disjoint pairs of distinct local fields");
+  for (const auto& instance : plan.instances) {
+    if (instance.empty() || instance.size() != plan.instances.front().size())
+      throw Error("symmetry instances require equal nonempty rows");
+    for (const auto& field : instance) {
+      if (!identity.contains(field) || !used.insert(field).second)
+        throw Error("symmetry needs disjoint rows of distinct local fields");
     }
-    if (find_field(state, left).initial != find_field(state, right).initial) {
-      throw Error("symmetry changes the initial state");
-    }
-    std::swap(permutation.at(left), permutation.at(right));
+  }
+  for (const auto& field : state.fields) {
+    if (!used.contains(field.name)) plan.fixed.push_back(field.name);
   }
   Signature property{identity};
   const auto original = property.property(claim.property->left);
-  if (!used.empty() && original != Signature{permutation}.property(claim.property->left)) {
-    throw Error("symmetry changes the Claim");
-  }
   std::vector<Action> actions;
-  std::multiset<Rule> rules, renamed;
+  using ColoredRule = std::pair<int, Rule>;
+  std::multiset<ColoredRule> rules;
+  const auto color = [&](const Transition& t) {
+    if (std::find(limits.weak_fair.begin(), limits.weak_fair.end(), t.name) !=
+        limits.weak_fair.end())
+      return 1;
+    if (std::find(limits.strong_fair.begin(), limits.strong_fair.end(), t.name) !=
+        limits.strong_fair.end())
+      return 2;
+    return 0;
+  };
   for (const auto& transition : program.transitions) {
     if (!transition.procedure_scope.empty() || transition.optimized_score ||
         !transition.parameters.empty() || transition.routes.size() != 1) {
@@ -181,13 +244,26 @@ ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclarati
     for (const auto& [field, value] : signature.second) {
       if (value == "1" && negative.contains(field)) action.latches.insert(field);
     }
-    if (!used.empty()) {
-      rules.insert(std::move(signature));
-      renamed.insert(rule(route, permutation, nullptr));
-    }
+    if (!used.empty()) rules.emplace(color(transition), std::move(signature));
   }
-  if (rules != renamed) throw Error("symmetry changes the transition relation");
-  plan.swaps = limits.symmetry;
+  // Adjacent transpositions generate S_n. Each must preserve the initial
+  // valuation, predicate and transition multiset including fairness colors.
+  for (std::size_t i = 1; i < plan.instances.size(); ++i) {
+    auto permutation = identity;
+    for (std::size_t j = 0; j < plan.instances[i].size(); ++j) {
+      const auto& left = plan.instances[i - 1][j];
+      const auto& right = plan.instances[i][j];
+      if (find_field(state, left).initial != find_field(state, right).initial)
+        throw Error("symmetry changes the initial state");
+      std::swap(permutation.at(left), permutation.at(right));
+    }
+    if (original != Signature{permutation}.property(claim.property->left))
+      throw Error("symmetry changes the Claim");
+    std::multiset<ColoredRule> renamed;
+    for (const auto& t : program.transitions)
+      renamed.emplace(color(t), rule(t.routes.front(), permutation, nullptr));
+    if (rules != renamed) throw Error("symmetry changes the transition relation or fairness");
+  }
   for (auto& item : analyze_dependencies(program)) {
     const auto key = item.path;
     plan.dependencies.emplace(key, std::move(item));
@@ -200,12 +276,19 @@ ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclarati
     for (const auto& flag : action.latches) {
       if (std::none_of(actions.begin(), actions.end(), [&](const Action& other) {
             return &action != &other && other.writes.contains(flag);
-          })) plan.progress.insert(action.path);
+          }))
+        plan.progress.insert(action.path);
     }
   }
   if (limits.partial_order_reduction) {
     for (const auto& action : actions) {
-      if (mover(action, actions, property.reads)) plan.movers.insert(action.path);
+      if (!mover(action, actions, property.reads)) continue;
+      if (plan.liveness && std::any_of(actions.begin(), actions.end(), [&](const auto& other) {
+            return !plan.progress.contains(other.path) &&
+                   !overlap(action.latches, other.requires_set);
+          }))
+        continue;
+      plan.movers.insert(action.path);
     }
   }
   return plan;

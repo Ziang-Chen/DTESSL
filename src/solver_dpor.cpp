@@ -46,6 +46,14 @@ struct Probe {
     const Steps* enabled = &root;
     std::string first;
     for (;;) {
+      // Fail closed if a later guard ever invalidates the predicted set.
+      const auto retained =
+          std::count_if(enabled->begin(), enabled->end(),
+                        [&](const auto& step) { return selected.contains(step.summary); });
+      if (static_cast<std::size_t>(retained) != selected.size()) {
+        exhausted = true;
+        return {};
+      }
       for (const auto& b : *enabled) {
         if (selected.contains(b.summary)) continue;
         if (result.dpor_probes >= result.limits.max_dpor_probes) {
@@ -60,7 +68,8 @@ struct Probe {
         for (const auto& a : *enabled) {
           if (!selected.contains(a.summary)) continue;
           if (plan.dependencies.at(a.summary).conflicts_with(plan.dependencies.at(b.summary)) &&
-              !diamond(a, b)) return branch;
+              !diamond(a, b))
+            return branch;
         }
         // All selected actions remain enabled by the diamond check.
         // Time and history are excluded, so exact state equality suffices.
@@ -92,7 +101,7 @@ void reduce_dynamic(const Program::Impl& program, const ClaimDeclaration& claim,
     return plan.progress.contains(name) && plan.invisible.contains(name);
   };
   const auto seed = std::find_if(steps.begin(), steps.end(),
-                                  [&](const auto& a) { return selectable(a.summary); });
+                                 [&](const auto& a) { return selectable(a.summary); });
   if (seed == steps.end()) return;
   Choices selected{seed->summary};
   Probe probe{program, claim, plan, result, {}, {}};
@@ -104,9 +113,8 @@ void reduce_dynamic(const Program::Impl& program, const ClaimDeclaration& claim,
       return;  // A probe budget never truncates ordinary exploration.
     }
     if (race.empty()) {
-      result.dpor_pruned_edges += std::erase_if(steps, [&](const auto& step) {
-        return !selected.contains(step.summary);
-      });
+      result.dpor_pruned_edges += std::erase_if(
+          steps, [&](const auto& step) { return !selected.contains(step.summary); });
       return;
     }
     ++result.dpor_backtracks;

@@ -411,30 +411,32 @@ void expand_base_embedding(const Program::Impl& program,
       !expansion.candidate_limited && !expansion.parameterized_inputs) {
     reduce_dynamic(program, claim, plan, admitted_rounds, result);
   }
+  if (!plan.instances.empty() && base_cache.orbits.empty())
+    base_cache.orbits.insert(plan.orbit(embedding_of(base_engine)));
   bool truncated_by_embedding_limit = false;
   for (ExpandedRoundStep& step : admitted_rounds) {
     Embedding embedding = embedding_of(step.successor);
-    // Retain the first concrete member of each orbit. Never attach a delta
-    // or a parent edge to a renamed state. Safety needs no cycle edges.
-    if (!plan.swaps.empty()) {
-      Embedding twin = embedding;
-      for (const auto& [left, right] : plan.swaps) {
-        std::swap(twin.values.at(left), twin.values.at(right));
-      }
-      if (twin != embedding && base_cache.embeddings.find(twin)) {
-        ++result.symmetry_pruned_edges;
-        continue;
-      }
-    }
     std::size_t target_index = 0;
     if (const auto existing = base_cache.embeddings.find(embedding)) {
       target_index = *existing;
     } else {
+      // Cross-orbit redirects would break concrete lasso replay. For
+      // eventualities only omit entries which strictly increase rank.
+      std::string orbit;
+      if (!plan.instances.empty()) {
+        orbit = plan.orbit(embedding);
+        if ((!plan.liveness || plan.progress.contains(step.summary)) &&
+            base_cache.orbits.contains(orbit)) {
+          ++result.symmetry_pruned_edges;
+          continue;
+        }
+      }
       if (base_cache.embeddings.size() >= max_base_embeddings) {
         result.coverage.embedding_limited = true;
         truncated_by_embedding_limit = true;
         continue;
       }
+      if (!plan.instances.empty()) base_cache.orbits.insert(std::move(orbit));
       const auto inserted = base_cache.embeddings.insert(
           std::move(embedding), embedding_index, step.summary, step.delta);
       target_index = inserted.index;

@@ -111,7 +111,7 @@ if(DTESSL_BUILD_TESTS)
   endforeach()
   add_executable(dtessl_model_tests tests/model_checking.cpp)
   target_link_libraries(dtessl_model_tests PRIVATE dtessl)
-  foreach(suite IN ITEMS litmus fairness boundaries reductions)
+  foreach(suite IN ITEMS litmus fairness boundaries reductions combined group)
     add_test(NAME dtessl.model_${suite}
              COMMAND dtessl_model_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/weak_memory" ${suite})
   endforeach()

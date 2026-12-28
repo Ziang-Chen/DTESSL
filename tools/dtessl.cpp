@@ -37,7 +37,7 @@ constexpr char verify_usage[] =
     "dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] "
     "[--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] "
     "[--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] "
-    "[--strong-fair=Transition] [--por|--dpor] [--max-dpor-probes=N] [--symmetry=left:right] [--require-verified] [--json]";
+    "[--strong-fair=Transition] [--por|--dpor] [--max-dpor-probes=N] [--symmetry=left:right|--symmetry-group=a,b:c,d:e,f] [--require-verified] [--json]";
 
 std::string read_file(const std::string& path) {
   std::ifstream input(path, std::ios::binary);
@@ -368,6 +368,14 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
   const auto& c = r.coverage;
   std::vector<std::string> pairs;
   for (const auto& [a, b] : r.limits.symmetry) pairs.push_back(a + ":" + b);
+  std::vector<std::string> rows;
+  for (const auto& instance : r.limits.symmetry_group) {
+    auto& row = rows.emplace_back();
+    for (const auto& name : instance) {
+      if (!row.empty()) row += ",";
+      row += name;
+    }
+  }
   const auto names = [](const std::vector<std::string>& actions) {
     std::string array = "[";
     for (const auto& action : actions) {
@@ -393,6 +401,7 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"dpor\":" << r.limits.dynamic_partial_order_reduction
       << ",\"max_dpor_probes\":" << r.limits.max_dpor_probes
       << ",\"symmetry\":" << names(pairs)
+      << ",\"symmetry_group\":" << names(rows)
       << "},\"coverage\":{\"input_domain_complete\":" << c.input_domain_complete
       << ",\"candidate_enumeration_complete\":" << c.candidate_enumeration_complete
       << ",\"depth_limited\":" << c.depth_limited
@@ -1323,6 +1332,20 @@ int main(int argc, char** argv) {
           limits.partial_order_reduction = true;
           continue;
         }
+        if (text.starts_with("--symmetry-group=")) {
+          if (!limits.symmetry_group.empty()) throw dtessl::Error("duplicate symmetry group");
+          auto fields = text.substr(text.find('=') + 1U);
+          limits.symmetry_group.emplace_back();
+          for (;;) {
+            const auto end = fields.find_first_of(",:");
+            if (end == 0 || fields.empty()) throw dtessl::Error("empty symmetry field");
+            limits.symmetry_group.back().emplace_back(fields.substr(0, end));
+            if (end == std::string_view::npos) break;
+            if (fields[end] == ':') limits.symmetry_group.emplace_back();
+            fields.remove_prefix(end + 1U);
+          }
+          continue;
+        }
         if (text.starts_with("--symmetry=")) {
           const auto pair = text.substr(std::string_view("--symmetry=").size());
           const auto split = pair.find(':');
@@ -1433,7 +1456,10 @@ int main(int argc, char** argv) {
         std::cout << " por-pruned=" << verified.por_pruned_edges;
       }
       for (const auto& [a, b] : limits.symmetry) std::cout << " symmetry=" << a << ":" << b;
-      if (!limits.symmetry.empty()) {
+      if (!limits.symmetry_group.empty()) {
+        std::cout << " symmetry-instances=" << limits.symmetry_group.size();
+      }
+      if (!limits.symmetry.empty() || !limits.symmetry_group.empty()) {
         std::cout << " symmetry-pruned=" << verified.symmetry_pruned_edges;
       }
       for (const auto& name : limits.weak_fair) std::cout << " weak-fair=" << name;
