@@ -5,10 +5,10 @@ namespace dtessl::internal {
 
 namespace {
 
-class FlatParser {
+class FlatParser : private TypeParser {
  public:
   FlatParser(std::vector<Token> tokens, const TypeRegistry& types)
-      : tokens_(std::move(tokens)), types_(types) {}
+      : TypeParser(std::move(tokens), types) {}
 
   ExprPtr expression() { return parse_clause_chain(); }
 
@@ -19,7 +19,7 @@ class FlatParser {
     if (peek().kind == TokenKind::Identifier &&
         cursor_ + 1U < tokens_.size() && tokens_[cursor_ + 1U].text == "in") {
       clause.kind = ComprehensionClause::Kind::Generator;
-      clause.binding = identifier().text;
+      clause.binding = identifier();
       expect("in");
       clause.expression = parse_implication();
     } else {
@@ -72,11 +72,6 @@ class FlatParser {
     std::size_t& depth_;
   };
 
-  const Token& peek() const {
-    static const Token end{TokenKind::End, "<end>", 0, 0};
-    return cursor_ < tokens_.size() ? tokens_[cursor_] : end;
-  }
-
   [[nodiscard]] bool begins_type_argument() const {
     if (at_end() || peek().text != "<") return false;
     std::size_t depth = 0;
@@ -96,148 +91,11 @@ class FlatParser {
     return false;
   }
 
-  bool at_end() const { return cursor_ >= tokens_.size() || peek().kind == TokenKind::End; }
-
-  bool match(std::string_view text) {
-    if (!at_end() && peek().text == text) {
-      ++cursor_;
-      return true;
-    }
-    return false;
-  }
-
-  Token take() {
-    if (at_end()) {
-      fail(peek(), "unexpected end of expression");
-    }
-    return tokens_[cursor_++];
-  }
-
-  Token expect(std::string_view text) {
-    if (!match(text)) {
-      fail(peek(), "expected '" + std::string(text) + "'");
-    }
-    return tokens_[cursor_ - 1];
-  }
-
-  Token identifier() {
-    if (peek().kind != TokenKind::Identifier) {
-      fail(peek(), "expected identifier");
-    }
-    return take();
-  }
-
   Token path_component() {
     if (peek().kind != TokenKind::Identifier && peek().kind != TokenKind::Integer) {
       fail(peek(), "expected field name or tuple index");
     }
     return take();
-  }
-
-  DataType parse_type() {
-    const RecursionGuard guard(type_depth_, peek(), "type");
-    if (match("bool")) return bool_type();
-    if (match("int")) return int_type();
-    if (match("rational")) return rational_type();
-    if (match("string")) return string_type();
-    if (match("[")) {
-      DataType item = parse_type();
-      expect("]");
-      return DataType(DataType::Kind::Option, std::move(item));
-    }
-    if (match("<")) {
-      std::vector<DataType> elements;
-      do elements.push_back(parse_type()); while (match(","));
-      expect(">");
-      if (elements.empty() || elements.size() > relation_arity_limit) {
-        fail(peek(), "tuple type exceeds arity limit");
-      }
-      return DataType(DataType::Kind::Tuple, std::move(elements));
-    }
-    if (match("~")) {
-      std::vector<DataType> elements;
-      if (match("(")) {
-        do {
-          elements.push_back(parse_type());
-        } while (match(","));
-        expect(")");
-      } else {
-        elements.push_back(parse_type());
-      }
-      if (elements.empty() || elements.size() > relation_arity_limit) {
-        fail(peek(), "relation type exceeds arity limit");
-      }
-      const bool direct = elements.size() == 1U;
-      DataType relation(DataType::Kind::Relation, std::move(elements));
-      relation.direct_relation_row = direct;
-      return relation;
-    }
-    if (match("list") || match("set") || match("bag") || match("option")) {
-      const std::string constructor = tokens_[cursor_ - 1].text;
-      expect("<");
-      DataType item = parse_type();
-      expect(">");
-      if (constructor == "list") return DataType(DataType::Kind::List, std::move(item));
-      if (constructor == "set") return DataType(DataType::Kind::Set, std::move(item));
-      if (constructor == "bag") return DataType(DataType::Kind::Bag, std::move(item));
-      return DataType(DataType::Kind::Option, std::move(item));
-    }
-    if (match("map") || match("result")) {
-      const std::string constructor = tokens_[cursor_ - 1].text;
-      expect("<");
-      DataType first = parse_type();
-      expect(",");
-      DataType second = parse_type();
-      expect(">");
-      return DataType(constructor == "map" ? DataType::Kind::Map : DataType::Kind::Result,
-                      std::move(first), std::move(second));
-    }
-    if (match("tuple")) {
-      expect("<");
-      std::vector<DataType> elements;
-      do {
-        elements.push_back(parse_type());
-        if (elements.size() > relation_arity_limit) {
-          fail(peek(), "tuple/relation type exceeds arity limit");
-        }
-      } while (match(","));
-      expect(">");
-      return DataType(DataType::Kind::Tuple, std::move(elements));
-    }
-    if (match("relation")) {
-      std::vector<DataType> elements;
-      bool direct = true;
-      if (match("<")) {
-        // Canonical multi-column Product row. A one-column Product retains
-        // the v0 tuple-row binding; canonical unary relations use `relation T`.
-        direct = false;
-        do elements.push_back(parse_type()); while (match(","));
-        expect(">");
-      } else if (match("(")) {
-        // v0 migration spelling for a multi-column Product row.
-        do elements.push_back(parse_type()); while (match(","));
-        expect(")");
-      } else {
-        elements.push_back(parse_type());
-      }
-      if (elements.empty() || elements.size() > relation_arity_limit) {
-        fail(peek(), "relation type exceeds arity limit");
-      }
-      DataType relation(DataType::Kind::Relation, std::move(elements));
-      relation.direct_relation_row = direct && relation.elements.size() == 1U;
-      return relation;
-    }
-    Token name = identifier();
-    if (!types_.contains(name.text)) fail(name, "unknown nominal type '" + name.text + "'");
-    DataType result(DataType::Kind::Named, std::move(name.text));
-    if (match("<")) {
-      do result.elements.push_back(parse_type()); while (match(","));
-      expect(">");
-      if (types_.at(result.name).kind != TypeDefinition::Kind::Name) {
-        fail(name, "type arguments currently require a name/typed-class declaration");
-      }
-    }
-    return result;
   }
 
   // A comma at expression-block level is the compact spelling of logical
@@ -390,7 +248,7 @@ class FlatParser {
       while (match(",")) {
         if (peek().kind == TokenKind::Identifier &&
             cursor_ + 1U < tokens_.size() && tokens_[cursor_ + 1U].text == ":") {
-          const Token projection = identifier();
+          const Token projection = identifier_token();
           branches.push_back(std::move(current));
           current = branch(make_name(projection.text, projection.line,
                                      projection.column));
@@ -413,7 +271,7 @@ class FlatParser {
         peek().text == "A") {
       const Token start = take();
       const std::string quantifier = start.text;
-      const std::string variable = identifier().text;
+      const std::string variable = identifier();
       if (!match("~")) expect("in");
       auto domain = parse_add();
       if (!match("where")) expect(":");
@@ -433,7 +291,7 @@ class FlatParser {
       const Token start = take();
       auto result = std::make_shared<Expr>();
       result->kind = Expr::Kind::Select;
-      result->text = identifier().text;
+      result->text = identifier();
       if (!match("~")) expect("in");
       result->left = parse_add();
       if (!match("where")) expect(":");
@@ -459,7 +317,7 @@ class FlatParser {
         result->left = parse_implication();
         expect(")");
       } else {
-        std::string scrutinee = identifier().text;
+        std::string scrutinee = identifier();
         while (match(".")) scrutinee += "." + path_component().text;
         result->left = make_name(std::move(scrutinee));
       }
@@ -471,16 +329,16 @@ class FlatParser {
             arm.constructor = "none";
           } else {
             arm.constructor = "some";
-            arm.binding = identifier().text;
+            arm.binding = identifier();
             expect("]");
           }
         } else if (match("_")) {
           arm.wildcard = true;
         } else {
-          arm.constructor = identifier().text;
-          while (match(".")) arm.constructor += "." + identifier().text;
+          arm.constructor = identifier();
+          while (match(".")) arm.constructor += "." + identifier();
           if (match("(")) {
-            arm.binding = identifier().text;
+            arm.binding = identifier();
             expect(")");
           }
         }
@@ -545,7 +403,7 @@ class FlatParser {
       const Token token = take();
       return make_literal(Value(false), token.line, token.column);
     }
-    Token name = identifier();
+    Token name = identifier_token();
     std::string path = std::move(name.text);
     while (match(".")) {
       path += "." + path_component().text;
@@ -553,7 +411,7 @@ class FlatParser {
     std::optional<DataType> type_argument;
     if (begins_type_argument() && match("<")) {
       std::vector<DataType> arguments;
-      do arguments.push_back(parse_type()); while (match(","));
+      do arguments.push_back(type(TypeSite::Argument)); while (match(","));
       expect(">");
       type_argument = arguments.size() == 1U
                           ? arguments.front()
@@ -579,7 +437,7 @@ class FlatParser {
       result->column = name.column;
       if (!match("}")) {
         do {
-          result->names.push_back(identifier().text);
+          result->names.push_back(identifier());
           expect(":");
           result->children.push_back(parse_implication());
         } while (match(","));
@@ -598,7 +456,7 @@ class FlatParser {
       if (named != types_.end() && named->second.kind == TypeDefinition::Kind::Name) {
         result->kind = Expr::Kind::NameConstruct;
         if (match(")")) fail(peek(), "name constructor requires one atom");
-        const Token atom = identifier();
+        const Token atom = identifier_token();
         result->children.push_back(make_literal(Value(atom.text)));
         expect(")");
       } else if (!match(")")) {
@@ -668,7 +526,7 @@ class FlatParser {
       return result;
     }
     auto result = std::make_shared<ActionExpr>();
-    const Token first = identifier();
+    const Token first = identifier_token();
     if (match("(")) {
       result->kind = ActionExpr::Kind::DoCall;
       result->function = first.text;
@@ -677,13 +535,13 @@ class FlatParser {
       expect(":");
       if (match("$")) {
         result->kind = ActionExpr::Kind::Call;
-        result->function = identifier().text;
+        result->function = identifier();
         while (match(".")) {
-          result->function += "." + identifier().text;
+          result->function += "." + identifier();
         }
       } else {
         result->kind = ActionExpr::Kind::DoCall;
-        result->function = identifier().text;
+        result->function = identifier();
       }
       expect("(");
     }
@@ -694,19 +552,15 @@ class FlatParser {
       expect(")");
     }
     if (result->kind == ActionExpr::Kind::Call && match("@")) {
-      result->context = identifier().text;
+      result->context = identifier();
       while (match(".")) {
-        result->context += "." + identifier().text;
+        result->context += "." + identifier();
       }
     }
     return result;
   }
 
-  std::vector<Token> tokens_;
-  const TypeRegistry& types_;
-  std::size_t cursor_{0};
   std::size_t expression_depth_{0};
-  std::size_t type_depth_{0};
   std::size_t tuple_literal_depth_{0};
 };
 

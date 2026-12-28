@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lexer.hpp"
+#include "type_parser.hpp"
 #include "lowering.hpp"
 
 namespace dtessl::internal {
@@ -12,52 +12,18 @@ std::shared_ptr<ActionExpr> parse_action(std::vector<Token> tokens, const TypeRe
 std::vector<ComprehensionClause> parse_clauses(std::vector<Token> tokens,
                                               const TypeRegistry& types);
 
-class Parser {
+class Parser : private TypeParser {
  public:
   Parser(std::vector<Token> tokens, Program::Impl& program)
-      : tokens_(std::move(tokens)), program_(program) {}
+      : TypeParser(std::move(tokens), program.types), program_(program) {}
 
   void parse_declarations();
 
  private:
-  const Token& peek() const { return tokens_[cursor_]; }
-  const Token& peek(std::size_t offset) const {
-    return tokens_[std::min(cursor_ + offset, tokens_.size() - 1U)];
-  }
-  bool at(TokenKind kind) const { return peek().kind == kind; }
-  bool at(std::string_view text) const { return peek().text == text; }
-
-  Token take() { return tokens_[cursor_++]; }
-  bool match(std::string_view text) {
-    if (at(text)) {
-      ++cursor_;
-      return true;
-    }
-    return false;
-  }
-  void expect(std::string_view text) {
-    if (!match(text)) {
-      fail(peek(), "expected '" + std::string(text) + "'");
-    }
-  }
-  void expect(TokenKind kind, std::string_view description) {
-    if (!at(kind)) {
-      fail(peek(), "expected " + std::string(description));
-    }
-    ++cursor_;
-  }
-  std::string identifier() {
-    if (!at(TokenKind::Identifier)) {
-      fail(peek(), "expected identifier");
-    }
-    return take().text;
-  }
   void newline() { expect(TokenKind::Newline, "end of line"); }
   void indent() { expect(TokenKind::Indent, "an indented block"); }
   void dedent() { expect(TokenKind::Dedent, "end of indented block"); }
 
-  DataType type();
-  Value initial_value(DataType type);
   TypeDefinition type_definition();
   RelationDeclaration relation_declaration();
   FunctionDeclaration function_declaration();
@@ -92,8 +58,6 @@ class Parser {
   };
   DeclarationExtensions declaration_extensions(bool allow_optimizer);
 
-  std::vector<Token> tokens_;
-  std::size_t cursor_{0};
   Program::Impl& program_;
 };
 

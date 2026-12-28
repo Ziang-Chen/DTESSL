@@ -311,6 +311,42 @@ transition Probe @ Probe(item: bool):
   check_diagnostic(source, 8, 105, "arithmetic operators need exact numeric operands");
 }
 
+void check_type_syntax() {
+  const std::string source = R"(state Types initial:
+  nested: option<map<string,result<list<int>,bag<bool>>>> = none
+  unary: option<relation int> = none
+  legacy: option<relation<int>> = none
+  product: [<int, [string]>] = []
+  small: typetrait<int8>[0:1:3] = 1
+transition Reset():
+  from Types
+  to Types:
+    nested = none<map<string,result<list<int>,bag<bool>>>>()
+    unary = none<~int>()
+    legacy = none<relation<int>>()
+    product = none<tuple<int, option<string>>>()
+)";
+  require(analyze_source(source, "test://types", 1).valid(),
+          "declaration and constructor type syntax diverged");
+  const auto program = parse(source);
+  for (const auto encoding : {SolverEncoding::DenseIds, SolverEncoding::ReferenceStrings}) {
+    Engine engine(program, encoding);
+    const auto before = engine.values();
+    require(engine.step({"Reset", {}}).state == before, "type identity changed on reset");
+  }
+  const auto replace_argument = [&](std::string_view type) {
+    auto invalid = source;
+    invalid.replace(invalid.find("~int"), 4, type);
+    return invalid;
+  };
+  // A one-column tuple row differs from a unary direct row. Fixed-width
+  // constraints remain declaration syntax, including inside a nested type.
+  check_diagnostic(replace_argument("relation<int>"), 11, 5, "wrong type");
+  check_diagnostic(replace_argument("int8"), 11, 18, "unknown nominal type 'int8'", "DTESSL1002");
+  check_diagnostic(replace_argument(std::string(64, '[') + "int" + std::string(64, ']')),
+                   11, 82, "type exceeds recursion depth limit", "DTESSL1002");
+}
+
 void check_missing_relation() {
   check_diagnostic(R"(state A @ lane initial:
   value: int = 0
@@ -384,6 +420,7 @@ int main(int argc, char** argv) {
     else if (suite == "routes") check_routes();
     else if (suite == "lowering") check_lowering();
     else if (suite == "inference_scopes") check_inference_scopes();
+    else if (suite == "type_syntax") check_type_syntax();
     else if (suite == "missing_relation") check_missing_relation();
     else if (suite == "wildcard") check_unknown_wildcard();
     else if (suite == "verification_order") check_verification_order();
