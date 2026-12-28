@@ -830,9 +830,13 @@ ActionPlan。它不读取 host runtime journal、snapshot、Provider receipt 或
 
 ## 构建与运行
 
+独立构建默认使用 CMake Unity Build，按依赖对库源码分组编译。
+需要逐文件编译时，在配置命令中加入 `-DCMAKE_UNITY_BUILD=OFF`。
+通过 `add_subdirectory` 接入时沿用上层工程的设置。下方命令构建全部测试目标。
+
 ```sh
 cmake -S . -B build -DDTESSL_BUILD_TESTS=ON
-cmake --build build --target dtessl_cli dtessl_tests -j
+cmake --build build -j
 build/dtessl check examples/scheduler.dtessl
 build/dtessl version
 build/dtessl features examples/scheduler.dtessl

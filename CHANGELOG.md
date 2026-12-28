@@ -5,6 +5,16 @@ Semantic Versioning. See `docs/VERSIONING.md`.
 
 ## Unreleased
 
+- Store immutable type annotations in the AST. Keep the recursive type
+  representation out of engine execution, trace replay and solver search.
+- Separate route preparation from round commit, procedure injection and
+  trace operations. Retain independent dense ID and string lookups.
+- Split solver expansion, transition obligations and witness validation.
+  Use parent edge indices for witness reconstruction and the active
+  search stack for loop closure.
+- Group related library sources in standalone CMake builds. Pass
+  `-DCMAKE_UNITY_BUILD=OFF` for a separate compilation of each source file.
+
 - Share the type grammar between declarations and expression arguments.
   Preserve finite declaration constraints and the two unary relation forms.
 - Fix shadowing in lazy comprehensions. A quantifier or `select` can no

@@ -11,6 +11,93 @@ Updated: 2026-12-28, Asia/Shanghai
 - Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
 - Stop orders: none
 
+## Fifth architecture cleanup after v0.4.12
+
+Requested 2026-12-28. Reduce `DataType` dependencies first, then split
+`runtime.cpp` and `solver.cpp`. Prioritize clean library builds and edits
+to the concrete type model. Preserve independent reference matching.
+Require regression and exhaustive checks before integration and push.
+The comparison uses fourth-round main `fec991a` and candidate `74df87a`.
+
+- [x] `dcce1b2` keeps immutable type annotations in the AST and moves the
+  recursive representation out of execution and solver units. The new
+  `dtessl.parity_type_identity` accepts separately parsed equivalent schemas
+  and rejects changes in nested fields or finite bounds. The baseline
+  passed the same test.
+- [x] `76c9c79` isolates route lookup and preparation from the engine's
+  merge and commit, procedure snapshots, replay and trace checks. The ID
+  lookup reads the dense signature. The string lookup still independently
+  reconstructs state names. Engine commit remains the only writer for
+  a prepared step.
+- [x] `579b406` separates base graph expansion, transition obligations,
+  product traversal and witness validation. A node identifies its parent
+  edge by index. A new branching lasso test checks the prefix, second
+  outgoing edges, loop entry and cross-encoding replay after a bounded
+  search. It rejects a substituted step. The baseline passed this test too.
+- [x] `74df87a` groups related library files for standalone builds.
+  A duplicate source position helper was consolidated. The public headers
+  and the independent graph oracle remain unchanged.
+- [x] The runtime entry unit shrank from 1,684 to 387 lines and the search
+  unit from 1,280 to 488. Counting the new modules and interfaces,
+  `src/` and `include/` grew from 18,502 to 18,735 lines.
+
+### Build acceptance
+
+The existing tool measured the default standalone builds side by side on
+macOS arm64, Apple Clang 21, CMake Unix Makefiles, Release, `-Werror`, six
+jobs. Run `python3 tools/measure_build.py fec991a 74df87a -j 6 --runs 3`.
+Each commit received a warm-up and three alternating samples. The times
+include the static archive step, excluding configuration, timestamp waits,
+CLI and tests. Cells show median seconds, observed ranges and rebuilt
+object counts. All rebuild counts matched compiler dependency files.
+
+| Measure | Fourth round | Fifth round | Change |
+| --- | ---: | ---: | ---: |
+| Static archive (bytes) | 3,777,672 | 3,652,760 | -3.3% |
+| CLI (bytes) | 2,217,992 | 2,237,144 | +0.9% |
+| Clean (s) | 12.939 (9.084–13.266), 41 obj. | 9.113 (6.351–9.543), 20 obj. | -29.6% |
+| `evaluator.cpp` (s) | 0.984 (0.907–1.267), 1 obj. | 0.876 (0.786–0.887), 1 obj. | -11.0% |
+| `Program::Impl` (s) | 4.668 (3.884–6.610), 14 obj. | 4.502 (4.391–5.032), 10 obj. | -3.6% |
+| `DataType` (s) | 7.776 (6.765–8.409), 34 obj. | 2.555 (2.358–3.066), 7 obj. | -67.1% |
+
+Both priority measurements improved in each paired run. The clean ranges
+overlap slightly and the `Program::Impl` times overlap substantially.
+The largest consistent change was for `src/type_model.hpp`, which still
+defines `DataType`. The new shared handle interface in `src/type_ref.hpp`
+has a wider reach. Grouping trades a larger individual rebuild within a
+group for fewer repeated header and template compilations.
+
+With grouping disabled, the concrete type model reaches 19 of 48 sources,
+down from 34 of 41. None of the split engine or solver units imports it.
+The handle interface reaches 41 of 48 sources (17 of 20 grouped objects).
+Editing that interface costs more than editing the recursive representation.
+The separate-file Release archive is 4,146,368 bytes (+9.8% vs baseline).
+A parent build keeps its Unity setting. The default standalone CLI grew
+by 19,152 bytes. These measurements describe compilation and binary sizes,
+without a claim about execution speed.
+
+### Behavioral acceptance
+
+- [x] Clean grouped Release, separate-file Release and separate-file Debug
+  with ASan and UBSan passed 86/86 each with warnings treated as errors.
+  Both encodings independently checked 4,096 three-state models each.
+  All five oracle comparisons and cold versus warm agreement returned zero
+  differences in all three builds.
+- [x] An additional client built from the baseline exhaustive fixture
+  compared 20,480 query records per encoding across baseline and both new
+  Release builds. Outcomes, coverage flags, exploration counts and witness
+  frames matched byte-for-byte in the comparison output. Replay through
+  the opposite encoding validated 4,456 finite, 1,222 deadlock and 3,346
+  lasso results in each run. Counts include repeated queries per model.
+- [x] Compiled all 10 public and 20 internal library headers separately.
+  Relinked four baseline test objects against the grouped library. Their
+  19 invocations passed. The installed CLI matched all 58 prior direct
+  cases, 32 example checks and six additional probes on status and both
+  output streams. Seven CMake checks passed.
+- [x] A separate CMake host configured with Unity unset, OFF and ON.
+  It linked and executed typed event updates in both encodings with its
+  default and ON settings. No external integration checkout was changed.
+
 ## Fourth architecture cleanup after v0.4.12
 
 Requested 2026-12-28. Unify type syntax, then split evaluation and narrow

@@ -26,12 +26,17 @@ availability obligations. Third-party material retains its own terms.
 
 ## Build and try it
 
+Standalone builds group related library sources with CMake Unity Build by
+default. Configure with `-DCMAKE_UNITY_BUILD=OFF` to compile each file
+independently. A parent project using `add_subdirectory` controls its own
+setting. The build command below includes all test executables.
+
 Requirements: CMake 3.20 or newer and a compiler with C++20 support.
 The following commands use a single-configuration build:
 
 ```sh
 cmake -S . -B build -DDTESSL_BUILD_TESTS=ON
-cmake --build build --target dtessl_cli dtessl_tests -j
+cmake --build build -j
 ctest --test-dir build --output-on-failure
 build/dtessl version
 build/dtessl check examples/scheduler.dtessl

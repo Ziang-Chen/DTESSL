@@ -14,7 +14,8 @@ The implementation follows the same stability boundary:
 
 | File | Ownership | Expected change rate |
 | --- | --- | --- |
-| `type_model.hpp` | type structure, nominal definitions and finite domains | low |
+| `type_ref.hpp` | immutable annotations, nominal declarations and runtime type checks | low |
+| `type_model.hpp` | recursive type structure and finite domain representation | low |
 | `expression_ast.hpp`, `expression_ast.cpp` | expression, action and temporal nodes and their builders | medium |
 | `program_ast.hpp` | state, route, trace and procedure declarations | medium |
 | `internal_ast.hpp` | complete private program layout and route indexes | low |
@@ -46,17 +47,27 @@ The implementation follows the same stability boundary:
 | `semantics.cpp` | instantaneous Property policy, relation matches, invariants and event validation | low |
 | `relation_semantics.cpp` | lazy enumeration, predicate membership and private plan cache | low |
 | `relation_algebra.cpp` | indexed joins, closure and relation properties | low |
-| `runtime.cpp` | Engine, procedure, replay and reduced-slice verification | medium |
+| `round_preparation.cpp` | separate ID and string route lookup, guards, proposals and ranking | medium |
+| `runtime.cpp` | Engine initialization, round admission, write merge, invariant checks and state commit | medium |
+| `procedure_runtime.cpp` | procedure instances, injection and capture snapshots | medium |
+| `trace_replay.cpp` | native and named replay, artifacts and independent slice verification | medium |
+| `trace_claims.cpp` | claims over live and replayed traces | medium |
 | `capture_semantics.cpp` | occurrence selection and procedure field projection | low |
 | `trace_semantics.hpp`, `trace_semantics.cpp` | capture and monitor interfaces, finite trace-position and temporal interpretation | low |
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
-| `solver.cpp` | EmbeddingExpand × ClaimMonitor Product exploration | low |
+| `solver.cpp` | product search, witness prefixes and cycle detection | low |
+| `solver_expansion.cpp` | input domains, round admission, terminal checks and cached base graph expansion | low |
+| `solver_obligations.cpp` | time dependencies and transition monitors | low |
+| `counterexample.cpp` | fresh replay and validation of submitted witnesses | low |
 | `backend.cpp` | feature discovery and projection negotiation | low |
 
 Value ordering and codecs compile without the AST. The private typed program
 uses `embedding.hpp` for its raw key layout. The public `solver.hpp` continues
 to include the embedding API. Only the solver consumes the search interface.
-The type parser and type system need only the type model. Inference and
+The AST owns immutable type annotations via `TypeRef`. Two independently
+parsed annotations compare by structure, including finite domains and
+direct relation row binding. The runtime and solver can check values or
+enumerate finite domains without seeing the layout of `DataType`. Inference and
 expression evaluation share expression nodes and the lexical environment.
 Passes that read program indexes include `internal_ast.hpp`. The relation
 cache stores its key comparison, bounds and lock in `relation_semantics.cpp`.
@@ -85,6 +96,16 @@ Binders create a local copy for their own scope. Errors keep the innermost
 available source location. Relation typing, evaluation and backend discovery
 use the same operation and property names. Dense ID and reference string
 route matching retain separate lookups.
+
+### Preparing and committing a round
+
+`RoundPreparation` reads the original engine and the verified program.
+Dense lookup uses context and state IDs. Reference lookup reconstructs
+the signature from context names and active state names. Both paths
+construct every enabled proposal before deciding ambiguity or a score tie.
+A prepared step borrows its route and request until the end of the call.
+The engine merges writes and checks the resulting states before committing
+the round. Capture projects the committed result.
 
 ### Evaluation and scope
 
@@ -135,6 +156,11 @@ longer compiled by constructing a synthetic Claim declaration.
   Multiple `verify_claim` calls on the same `Solver` reuse the base graph
   without re-running transition admission or relation plans, while keeping
   history-sensitive `ClaimMonitorState` and `Product` nodes isolated per Claim.
+  A product node records its first predecessor and the index of the
+  corresponding outgoing edge. Only the edge stores the transition inputs,
+  paths and delta. Cycle discovery reconstructs a loop from the active DFS
+  stack, including its closing edge. Replay uses a fresh engine and the
+  stateless admission routines, with no access to the search cache.
   Temporary multiset index buffers and cycle-detection color arrays allocate
   from `ScratchPool` and reset at phase boundaries.
 - `RawKeyMap` maps recursive semantic control/value paths to offsets in the
