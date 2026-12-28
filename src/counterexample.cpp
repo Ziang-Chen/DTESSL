@@ -1,4 +1,5 @@
 #include "solver_internal.hpp"
+#include "solver_reduction.hpp"
 #include "internal_ast.hpp"
 #include "dtessl/version.hpp"
 
@@ -43,6 +44,7 @@ TraceResult validate_counterexample(const Program& program,
     throw Error("unknown or time-dependent counterexample Claim");
   }
   validate_fairness(impl, *claim, expected_limits);
+  (void)plan_reductions(impl, *claim, expected_limits);
   const auto& frames = solved.counterexample;
   const bool lasso = solved.witness_kind == CounterexampleKind::Lasso;
   if (lasso != solved.loop_start.has_value() ||

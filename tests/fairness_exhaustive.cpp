@@ -58,12 +58,13 @@ struct Case {
     for (unsigned i = 0; i < 3; ++i) {
       for (unsigned j = 0; j < 3; ++j) {
         if (successors(i) & (1U << j)) {
-          out << "transition Edge" << i << j << "():\n  case go (V" << i
-              << " @ sys) -> (V" << j << " @ sys):\n    where:\n      true\n";
+          out << "transition Edge" << i << j << "():\n  case go (V" << i << " @ sys) -> (V" << j
+              << " @ sys):\n    where:\n      true\n";
         }
       }
     }
-    out << "procedure P @ sys:\n  initial (V0 @ sys)\nClaim F @ procedure P:\n  eventually(done)\n";
+    out << "procedure P @ sys:\n  initial (V0 @ sys)\nClaim F @ procedure P:\n  "
+           "eventually(done)\n";
     return parse(out.str());
   }
 };

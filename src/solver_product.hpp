@@ -25,7 +25,6 @@ struct ProductNode {
 
 using ProductArc = std::pair<std::size_t, std::size_t>;  // source, outgoing index
 std::vector<ProductArc> fair_cycle(const std::vector<ProductNode>& nodes,
-                                   std::vector<bool> eligible,
-                                   const SolverLimits& limits);
+                                   std::vector<bool> eligible, const SolverLimits& limits);
 
 }  // namespace dtessl::internal

@@ -33,6 +33,12 @@
 
 namespace {
 
+constexpr char verify_usage[] =
+    "dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] "
+    "[--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] "
+    "[--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] "
+    "[--strong-fair=Transition] [--por] [--symmetry=left:right] [--require-verified] [--json]";
+
 std::string read_file(const std::string& path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) throw dtessl::Error("cannot open '" + path + "'");
@@ -360,6 +366,8 @@ std::string json_string(std::string_view text) {
 // validated any witness with the original query, outside the search graph.
 void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& r) {
   const auto& c = r.coverage;
+  std::vector<std::string> pairs;
+  for (const auto& [a, b] : r.limits.symmetry) pairs.push_back(a + ":" + b);
   const auto names = [](const std::vector<std::string>& actions) {
     std::string array = "[";
     for (const auto& action : actions) {
@@ -381,6 +389,8 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"max_round_candidates\":" << r.limits.max_round_candidates
       << ",\"weak_fair\":" << names(r.limits.weak_fair)
       << ",\"strong_fair\":" << names(r.limits.strong_fair)
+      << ",\"por\":" << r.limits.partial_order_reduction
+      << ",\"symmetry\":" << names(pairs)
       << "},\"coverage\":{\"input_domain_complete\":" << c.input_domain_complete
       << ",\"candidate_enumeration_complete\":" << c.candidate_enumeration_complete
       << ",\"depth_limited\":" << c.depth_limited
@@ -392,6 +402,8 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"snapshots\":" << r.executable_embedding_snapshots
       << ",\"monitors\":" << r.claim_monitor_states
       << ",\"edges\":" << r.explored_edges
+      << ",\"por_pruned_edges\":" << r.por_pruned_edges
+      << ",\"symmetry_pruned_edges\":" << r.symmetry_pruned_edges
       << ",\"depth\":" << r.max_depth_reached
       << "},\"witness\":";
   if (r.status != dtessl::ClaimSolveStatus::Counterexample) {
@@ -1061,7 +1073,7 @@ void usage(std::ostream& out) {
       << "  dtessl features <program.dtessl>\n"
       << "  dtessl plans <program.dtessl>\n"
       << "  dtessl bench <program.dtessl> <Transition> [iterations]\n"
-      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]\n"
+      << "  " << verify_usage << '\n'
       << "  dtessl descriptor-check <model.semantic>\n"
       << "  dtessl descriptor-generate <model.semantic>\n"
       << "  dtessl descriptor-source-map <model.semantic>\n"
@@ -1280,7 +1292,7 @@ int main(int argc, char** argv) {
     if (command == "verify-claim") {
       if (argc < 4) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]");
+            std::string("usage: ") + verify_usage);
       }
       dtessl::SolverLimits limits;
       bool strict = false;
@@ -1288,6 +1300,20 @@ int main(int argc, char** argv) {
       std::vector<std::string_view> positional;
       for (int argument = 4; argument < argc; ++argument) {
         const std::string_view text = argv[argument];
+        if (text == "--por") {
+          limits.partial_order_reduction = true;
+          continue;
+        }
+        if (text.starts_with("--symmetry=")) {
+          const auto pair = text.substr(std::string_view("--symmetry=").size());
+          const auto split = pair.find(':');
+          if (split == std::string_view::npos || !split || split + 1U == pair.size() ||
+              pair.find(':', split + 1U) != std::string_view::npos) {
+            throw dtessl::Error("expected --symmetry=left:right");
+          }
+          limits.symmetry.emplace_back(pair.substr(0, split), pair.substr(split + 1U));
+          continue;
+        }
         if (text.starts_with("--weak-fair=") || text.starts_with("--strong-fair=")) {
           auto& actions = text.starts_with("--weak-fair=") ? limits.weak_fair : limits.strong_fair;
           actions.emplace_back(text.substr(text.find('=') + 1U));
@@ -1344,7 +1370,7 @@ int main(int argc, char** argv) {
       }
       if (positional.size() > 2U) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] [--strong-fair=Transition] [--require-verified] [--json]");
+            std::string("usage: ") + verify_usage);
       }
       const auto parse_limit = [&](std::size_t index, std::size_t& target,
                                    std::string_view description) {
@@ -1379,6 +1405,13 @@ int main(int argc, char** argv) {
                 << " profile="
                 << dtessl::solver_exploration_profile_name(verified.profile)
                 << " max-batch=" << verified.effective_max_batch_size;
+      if (limits.partial_order_reduction) {
+        std::cout << " por-pruned=" << verified.por_pruned_edges;
+      }
+      for (const auto& [a, b] : limits.symmetry) std::cout << " symmetry=" << a << ":" << b;
+      if (!limits.symmetry.empty()) {
+        std::cout << " symmetry-pruned=" << verified.symmetry_pruned_edges;
+      }
       for (const auto& name : limits.weak_fair) std::cout << " weak-fair=" << name;
       for (const auto& name : limits.strong_fair) std::cout << " strong-fair=" << name;
       std::cout << '\n' << verified.detail << '\n';

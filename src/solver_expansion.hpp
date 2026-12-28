@@ -5,6 +5,7 @@
 namespace dtessl::internal {
 
 struct ClaimDeclaration;
+struct ReductionPlan;
 
 struct CachedOutgoingEdge {
   std::size_t target_embedding{0};
@@ -41,6 +42,6 @@ void expand_base_embedding(const Program::Impl& program,
                            BaseGraphCache& base_cache,
                            std::size_t embedding_index,
                            std::size_t max_base_embeddings,
-                           bool& embedding_limited);
+                           const ReductionPlan& plan, ClaimSolveResult& result);
 
 }  // namespace dtessl::internal

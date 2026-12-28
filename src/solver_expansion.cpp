@@ -1,6 +1,7 @@
 #include "solver_internal.hpp"
 #include "internal_ast.hpp"
 #include "solver_expansion.hpp"
+#include "solver_reduction.hpp"
 #include "dtessl/scratch_pool.hpp"
 
 #include <algorithm>
@@ -390,7 +391,7 @@ void expand_base_embedding(const Program::Impl& program,
                            BaseGraphCache& base_cache,
                            std::size_t embedding_index,
                            std::size_t max_base_embeddings,
-                           bool& embedding_limited) {
+                           const ReductionPlan& plan, ClaimSolveResult& result) {
   CachedEmbeddingExpansion expansion;
   expansion.expanded = true;
   const Engine& base_engine = base_cache.engines.at(embedding_index);
@@ -402,15 +403,39 @@ void expand_base_embedding(const Program::Impl& program,
     return;
   }
   expansion.admitted_any = !admitted_rounds.empty();
+  // Only select a singleton after complete admission. Discarded successors
+  // never acquire a persistent Engine, an Embedding or a product node.
+  if (!plan.movers.empty() && admitted_rounds.size() > 1U &&
+      !expansion.candidate_limited && !expansion.parameterized_inputs) {
+    const auto mover = std::find_if(admitted_rounds.begin(), admitted_rounds.end(),
+        [&](const auto& step) { return plan.movers.contains(step.summary); });
+    if (mover != admitted_rounds.end()) {
+      result.por_pruned_edges += admitted_rounds.size() - 1U;
+      if (mover != admitted_rounds.begin()) std::iter_swap(mover, admitted_rounds.begin());
+      admitted_rounds.erase(admitted_rounds.begin() + 1, admitted_rounds.end());
+    }
+  }
   bool truncated_by_embedding_limit = false;
   for (ExpandedRoundStep& step : admitted_rounds) {
     Embedding embedding = embedding_of(step.successor);
+    // Retain the first concrete member of each orbit. Never attach a delta
+    // or a parent edge to a renamed state. Safety needs no cycle edges.
+    if (!plan.swaps.empty()) {
+      Embedding twin = embedding;
+      for (const auto& [left, right] : plan.swaps) {
+        std::swap(twin.values.at(left), twin.values.at(right));
+      }
+      if (twin != embedding && base_cache.embeddings.find(twin)) {
+        ++result.symmetry_pruned_edges;
+        continue;
+      }
+    }
     std::size_t target_index = 0;
     if (const auto existing = base_cache.embeddings.find(embedding)) {
       target_index = *existing;
     } else {
       if (base_cache.embeddings.size() >= max_base_embeddings) {
-        embedding_limited = true;
+        result.coverage.embedding_limited = true;
         truncated_by_embedding_limit = true;
         continue;
       }

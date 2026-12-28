@@ -7,8 +7,8 @@ namespace dtessl::internal {
 namespace {
 
 const std::string& fair_name(const SolverLimits& limits, std::size_t index) {
-  return index < limits.weak_fair.size()
-      ? limits.weak_fair[index] : limits.strong_fair[index - limits.weak_fair.size()];
+  return index < limits.weak_fair.size() ? limits.weak_fair[index]
+                                         : limits.strong_fair[index - limits.weak_fair.size()];
 }
 
 bool takes(std::span<const std::string> paths, const std::string& action) {
@@ -158,9 +158,11 @@ std::vector<ProductArc> fair_cycle(const Graph& graph, std::vector<bool> eligibl
           required.push_back(*taken[j]);
         } else if (j < limits.weak_fair.size()) {
           const auto off = std::find_if(part.begin(), part.end(),
-                                       [&](auto v) { return !graph[v].enabled[j]; });
-          if (off == part.end()) possible = false;
-          else stops.push_back(*off);
+                                        [&](auto v) { return !graph[v].enabled[j]; });
+          if (off == part.end())
+            possible = false;
+          else
+            stops.push_back(*off);
         } else {
           // No internal occurrence. A strongly fair subcycle must avoid
           // every enabling vertex. Recompute SCCs instead of losing it.

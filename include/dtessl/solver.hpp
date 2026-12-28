@@ -2,6 +2,8 @@
 
 #include "dtessl/embedding.hpp"
 
+#include <utility>
+
 namespace dtessl {
 
 enum class SolverExplorationProfile {
@@ -32,6 +34,11 @@ struct SolverLimits {
   // families, including all their routes, inputs and admitted batch members.
   std::vector<std::string> weak_fair{};
   std::vector<std::string> strong_fair{};
+
+  // Opt-in safety reductions. Disjoint field pairs form one simultaneous
+  // permutation. The solver checks the transition system and property.
+  bool partial_order_reduction{false};
+  std::vector<std::pair<std::string, std::string>> symmetry{};
 
   friend bool operator==(const SolverLimits&, const SolverLimits&) = default;
 };
@@ -97,6 +104,8 @@ struct ClaimSolveResult {
   std::string violated_property;
   // Index of the first frame on the loop. The last frame closes the loop.
   std::optional<std::size_t> loop_start;
+  std::size_t por_pruned_edges{0};
+  std::size_t symmetry_pruned_edges{0};
 };
 
 // High-performance semantic layer between the typed frontend and execution or

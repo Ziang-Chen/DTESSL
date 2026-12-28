@@ -11,6 +11,7 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 add_library(dtessl
   src/solver.cpp
   src/solver_fairness.cpp
+  src/solver_reduction.cpp
   src/program_index.cpp
   src/evaluator.cpp
   src/embedding.cpp
@@ -69,6 +70,8 @@ dtessl_group(actions src/expression_ast.cpp src/action_plan.cpp src/relation_alg
 #   trace_semantics   finite trace interpretation
 #   monitor_semantics incremental temporal automata
 #   solver            product exploration and witness paths
+#   solver_fairness   recurring components and fair lasso construction
+#   solver_reduction  checked safety reductions for Boolean protocols
 #   solver_expansion  finite inputs, round admission and base graph cache
 #   solver_obligations time dependencies and transition monitors
 #   counterexample    independent replay of finite, terminal and lasso witnesses
@@ -103,6 +106,12 @@ if(DTESSL_BUILD_TESTS)
   foreach(encoding IN ITEMS dense reference)
     add_test(NAME dtessl.fairness_${encoding} COMMAND dtessl_fairness ${encoding})
     add_test(NAME dtessl.exhaustive_${encoding} COMMAND dtessl_exhaustive ${encoding})
+  endforeach()
+  add_executable(dtessl_model_tests tests/model_checking.cpp)
+  target_link_libraries(dtessl_model_tests PRIVATE dtessl)
+  foreach(suite IN ITEMS litmus fairness boundaries reductions)
+    add_test(NAME dtessl.model_${suite}
+             COMMAND dtessl_model_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/weak_memory" ${suite})
   endforeach()
   add_executable(dtessl_solver_tests tests/solver_regression.cpp)
   target_link_libraries(dtessl_solver_tests PRIVATE dtessl)
@@ -219,6 +228,7 @@ if(DTESSL_BUILD_TESTS)
                      -DCASE=${suite}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_cli.cmake)
   endfunction()
+  dtessl_verification_test(verify_models models)
   dtessl_verification_test(relation_claim_counterexample relation)
   add_test(NAME dtessl.relation_property_features
            COMMAND $<TARGET_FILE:dtessl_cli>

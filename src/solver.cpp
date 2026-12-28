@@ -1,4 +1,5 @@
 #include "solver_product.hpp"
+#include "solver_reduction.hpp"
 #include "internal_ast.hpp"
 #include "solver_expansion.hpp"
 #include "dtessl/scratch_pool.hpp"
@@ -195,6 +196,7 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   }
 
   validate_fairness(program, *claim, limits);
+  const auto reduction = plan_reductions(program, *claim, limits);
   ClaimSolveResult result;
   result.claim = claim->name;
   result.limits = limits;
@@ -246,7 +248,10 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
   const BaseGraphCacheKey cache_key{entry_kind, entry_target, limits.profile,
                                     effective_batch_size,
                                     limits.max_round_candidates};
-  BaseGraphCache& base_cache = cache_->graphs[cache_key];
+  // Visibility and orbit representatives are query-specific. Never expose a
+  // pruned expansion to ordinary queries sharing the same entry point.
+  BaseGraphCache local_graph;
+  BaseGraphCache& base_cache = reduction.requested ? local_graph : cache_->graphs[cache_key];
   if (base_cache.embeddings.size() == 0U) {
     Engine initial =
         make_claim_initial_engine(program_, program, *claim, encoding_);
@@ -349,7 +354,7 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
       expand_base_embedding(program, *claim, limits.profile,
                             effective_batch_size, limits.max_round_candidates,
                             base_cache, base_index, remaining_budget,
-                            embedding_limited);
+                            reduction, result);
     }
 
     const auto& expansion = base_cache.expansions.at(base_index);
@@ -475,8 +480,9 @@ ClaimSolveResult Solver::verify_claim(std::string_view claim_name,
     result.detail = "no counterexample found within configured Solver bounds";
   } else {
     result.status = ClaimSolveStatus::Verified;
-    result.detail =
-        "finite EmbeddingExpand x ClaimMonitor product exhausted without a counterexample";
+    result.detail = reduction.requested
+        ? "checked safety quotient exhausted without a counterexample"
+        : "finite EmbeddingExpand x ClaimMonitor product exhausted without a counterexample";
   }
   return result;
 }
