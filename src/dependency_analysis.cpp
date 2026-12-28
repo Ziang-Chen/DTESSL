@@ -1,4 +1,5 @@
 #include "verification.hpp"
+#include "relation_builtins.hpp"
 
 namespace dtessl::internal {
 
@@ -161,14 +162,6 @@ void verify_pure_expression(const Program::Impl& program, const ExprPtr& expr,
 }
 
 void verify_relations_and_functions(Program::Impl& program) {
-  static const std::set<std::string, std::less<>> reserved_functions{
-      "tuple", "project", "join", "compose", "inverse", "closure",
-      "union", "intersection", "difference", "domain", "range", "product",
-      "identity", "image", "preimage", "reflexive_closure", "subset",
-      "disjoint", "functional", "injective", "reflexive", "irreflexive",
-      "symmetric", "antisymmetric", "transitive", "acyclic", "equivalence",
-      "partial_order", "left_total", "surjective", "bijective", "total_order",
-      "none", "some", "ok", "err"};
   std::map<std::string, std::set<std::string, std::less<>>, std::less<>> call_graph;
   std::map<std::string, std::set<std::string, std::less<>>, std::less<>> relation_graph;
   TypeEnvironment relation_state_types;
@@ -190,7 +183,7 @@ void verify_relations_and_functions(Program::Impl& program) {
         dependencies.insert(node.text);
       }
     };
-    if (program.types.contains(name) || reserved_functions.contains(name) ||
+    if (program.types.contains(name) || reserved_function(name) ||
         program.functions.contains(name)) {
       throw Error("relation name '" + name + "' conflicts with a type, function, or builtin",
                   relation.line, relation.column);
@@ -302,7 +295,7 @@ void verify_relations_and_functions(Program::Impl& program) {
   }
   for (const auto& [name, function] : program.functions) {
     if (program.types.contains(name) || program.relations.contains(name) ||
-        reserved_functions.contains(name)) {
+        reserved_function(name)) {
       throw Error("function name '" + name + "' conflicts with a type or builtin",
                   function.line, function.column);
     }

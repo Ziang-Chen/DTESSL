@@ -13,7 +13,7 @@ void verify_routes(Program::Impl& program, const ActionPortRegistry& action_port
 void index_routes(Program::Impl& program);
 
 DataType infer_type(const ExprPtr& expr, const TypeEnvironment& state,
-                    const TypeEnvironment& event, TypeEnvironment locals,
+                    const TypeEnvironment& event, const TypeEnvironment& locals,
                     const TypeRegistry& types);
 TypeEnvironment lexical_context_types(const TypeEnvironment& state, std::string_view context,
                                       std::size_t line, std::size_t column);

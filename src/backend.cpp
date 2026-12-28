@@ -1,5 +1,6 @@
 #include "internal_ast.hpp"
 #include "dtessl/backend.hpp"
+#include "relation_builtins.hpp"
 
 // Backend-neutral feature discovery and backend projection negotiation.
 // Deliberately depends on verified Program semantics, not parser syntax or
@@ -33,31 +34,10 @@ void collect_features(const ExprPtr& expr, FeatureSet& features) {
       features.insert(LanguageFeature::AlgebraicDataTypes);
       break;
     case Expr::Kind::Construct:
-      if (expr->text == "tuple" || expr->text == "project" ||
-          expr->text == "join" || expr->text == "compose" ||
-          expr->text == "inverse" || expr->text == "closure" ||
-          expr->text == "union" || expr->text == "intersection" ||
-          expr->text == "difference" || expr->text == "domain" ||
-          expr->text == "range" || expr->text == "product" ||
-          expr->text == "identity" || expr->text == "image" ||
-          expr->text == "preimage" || expr->text == "reflexive_closure" ||
-          expr->text == "subset" || expr->text == "disjoint" ||
-          expr->text == "functional" || expr->text == "injective" ||
-          expr->text == "reflexive" || expr->text == "irreflexive" ||
-          expr->text == "symmetric" || expr->text == "antisymmetric" ||
-          expr->text == "transitive" || expr->text == "acyclic" ||
-          expr->text == "equivalence" || expr->text == "partial_order" ||
-          expr->text == "left_total" || expr->text == "surjective" ||
-          expr->text == "bijective" || expr->text == "total_order") {
+      if (const auto builtin = relation_builtin(expr->text);
+          expr->text == "tuple" || builtin != RelationBuiltin::None) {
         features.insert(LanguageFeature::RelationAlgebra);
-        if (expr->text == "subset" || expr->text == "disjoint" ||
-            expr->text == "functional" || expr->text == "injective" ||
-            expr->text == "reflexive" || expr->text == "irreflexive" ||
-            expr->text == "symmetric" || expr->text == "antisymmetric" ||
-            expr->text == "transitive" || expr->text == "acyclic" ||
-            expr->text == "equivalence" || expr->text == "partial_order" ||
-            expr->text == "left_total" || expr->text == "surjective" ||
-            expr->text == "bijective" || expr->text == "total_order") {
+        if (builtin == RelationBuiltin::Property) {
           features.insert(LanguageFeature::RelationProperties);
         }
       } else {
@@ -152,22 +132,7 @@ void collect_search_plans(const ExprPtr& expr, std::vector<SearchPlanSummary>& p
   } else if (expr->kind == Expr::Kind::Select) {
     plans.push_back({"select-by-lex", relation_row_limit, relation_row_limit, true, true});
   } else if (expr->kind == Expr::Kind::Construct &&
-             (expr->text == "project" || expr->text == "join" ||
-              expr->text == "compose" || expr->text == "inverse" ||
-              expr->text == "closure" || expr->text == "union" ||
-              expr->text == "intersection" || expr->text == "difference" ||
-              expr->text == "domain" || expr->text == "range" ||
-              expr->text == "product" || expr->text == "identity" ||
-              expr->text == "image" || expr->text == "preimage" ||
-              expr->text == "reflexive_closure" || expr->text == "subset" ||
-              expr->text == "disjoint" || expr->text == "functional" ||
-              expr->text == "injective" || expr->text == "reflexive" ||
-              expr->text == "irreflexive" || expr->text == "symmetric" ||
-              expr->text == "antisymmetric" || expr->text == "transitive" ||
-              expr->text == "acyclic" || expr->text == "equivalence" ||
-              expr->text == "partial_order" || expr->text == "left_total" ||
-              expr->text == "surjective" || expr->text == "bijective" ||
-              expr->text == "total_order")) {
+             relation_builtin(expr->text) != RelationBuiltin::None) {
     plans.push_back({expr->text, relation_row_limit, relation_work_limit, true, false});
   }
   collect_search_plans(expr->left, plans);

@@ -25,6 +25,9 @@ add_library(dtessl
   src/verifier.cpp
   src/type_system.cpp
   src/expression_types.cpp
+  src/collection_types.cpp
+  src/constructor_types.cpp
+  src/relation_types.cpp
   src/dependency_analysis.cpp
   src/action_verifier.cpp
   src/program_index.cpp
@@ -96,7 +99,7 @@ if(DTESSL_BUILD_TESTS)
   add_executable(dtessl_parity_tests tests/entrypoint_parity.cpp)
   target_link_libraries(dtessl_parity_tests PRIVATE dtessl)
   foreach(suite IN ITEMS verification capture instances routes wildcard verification_order
-                         lowering missing_relation)
+                         lowering missing_relation inference_scopes)
     add_test(NAME dtessl.parity_${suite} COMMAND dtessl_parity_tests ${suite})
   endforeach()
   add_executable(dtessl_tests tests/dtessl_test.cpp)

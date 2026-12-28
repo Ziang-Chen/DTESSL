@@ -283,6 +283,34 @@ transition Move:
                    "compact model references unknown state 'Z'", "DTESSL1002");
 }
 
+void check_inference_scopes() {
+  std::string source = R"(state S initial:
+  domain_set: set<int> = {1, 2}
+  chosen: option<int> = some(2)
+  matched: bool = false
+transition Probe @ Probe(item: bool):
+  from S
+  to S:
+    matched = (E item in before.domain_set: item = 2) and item and (match before.chosen { some(item) -> item = 2, none -> item })
+)";
+  require(analyze_source(source, "test://bindings", 1).valid(),
+          "local bindings escaped their quantifier or match arm");
+  const auto program = parse(source);
+  for (const auto encoding : {SolverEncoding::DenseIds, SolverEncoding::ReferenceStrings}) {
+    Engine engine(program, encoding);
+    for (bool input : {true, false}) {
+      const auto step = engine.step({"Probe", {{"item", input}}});
+      require(step.state.at("matched").as_bool() == input,
+              "an inner int binding replaced the outer bool parameter");
+    }
+  }
+
+  // The inner arithmetic error must keep its own location through match,
+  // boolean composition and assignment verification.
+  source.replace(source.find("item = 2, none"), 4, "item + true");
+  check_diagnostic(source, 8, 105, "arithmetic operators need exact numeric operands");
+}
+
 void check_missing_relation() {
   check_diagnostic(R"(state A @ lane initial:
   value: int = 0
@@ -355,6 +383,7 @@ int main(int argc, char** argv) {
     else if (suite == "instances") check_instances();
     else if (suite == "routes") check_routes();
     else if (suite == "lowering") check_lowering();
+    else if (suite == "inference_scopes") check_inference_scopes();
     else if (suite == "missing_relation") check_missing_relation();
     else if (suite == "wildcard") check_unknown_wildcard();
     else if (suite == "verification_order") check_verification_order();

@@ -1,4 +1,5 @@
 #include "internal_ast.hpp"
+#include "relation_builtins.hpp"
 
 #include <charconv>
 
@@ -409,25 +410,8 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
         }
         return Value(std::move(tuple));
       }
-      const bool relation_operation =
-          expr->text == "project" || expr->text == "join" ||
-          expr->text == "compose" || expr->text == "inverse" ||
-          expr->text == "closure" || expr->text == "union" ||
-          expr->text == "intersection" || expr->text == "difference" ||
-          expr->text == "domain" || expr->text == "range" ||
-          expr->text == "product" || expr->text == "identity" ||
-          expr->text == "image" || expr->text == "preimage" ||
-          expr->text == "reflexive_closure";
-      const bool relation_property =
-          expr->text == "subset" || expr->text == "disjoint" ||
-          expr->text == "functional" || expr->text == "injective" ||
-          expr->text == "reflexive" || expr->text == "irreflexive" ||
-          expr->text == "symmetric" || expr->text == "antisymmetric" ||
-          expr->text == "transitive" || expr->text == "acyclic" ||
-          expr->text == "equivalence" || expr->text == "partial_order" ||
-          expr->text == "left_total" || expr->text == "surjective" ||
-          expr->text == "bijective" || expr->text == "total_order";
-      if (relation_property) {
+      const auto builtin = relation_builtin(expr->text);
+      if (builtin == RelationBuiltin::Property) {
         const ValueRelation relation =
             evaluate(expr->children[0], environment).as_relation();
         if (expr->text == "subset" || expr->text == "disjoint") {
@@ -492,7 +476,7 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
         }
         return Value(relation_is_total_order(relation, carrier));
       }
-      if (relation_operation) {
+      if (builtin == RelationBuiltin::Operation) {
         const auto column = [&](std::size_t index) {
           return static_cast<std::size_t>(expr->children[index]->literal->as_int());
         };
