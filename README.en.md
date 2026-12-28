@@ -1,23 +1,22 @@
-# DTESSL v0.4.9
-
-This patch fixes temporary select ties, post-merge static-domain admission and
-temporal operand evaluation order on GCC. Checker exploration still uses explicit
-single Transition inputs; it does not cover arbitrary Event dispatch competition
-or batches. Chosen-route capture closure does not prove independent replay after
-deleting other inputs. See [Solver scope](docs/SOLVER.md) and
-[capture guarantees](docs/LANGUAGE_DESIGN.md).
+# DTESSL
 
 [中文](README.md) | **English**
 
 ![DTESSL technical overview: relational algebra, types and syntax, search and selection, concurrent execution, model checking, and integration and replay](docs/images/dtessl-overview-en.png)
 
-DTESSL (Discrete-Time Event System Simulation Language) models typed state,
-transitions, causal history, and temporal properties. Its reference implementation
-is a C++20 library and command-line tool with no third-party dependencies.
+**DTESSL** (Discrete-Time Event System Simulation Language) is an independent,
+deterministic modeling, simulation, and bounded verification language for
+discrete-time event systems. Its reference implementation is a C++20 library
+and command-line tool with no third-party dependencies (current release
+`v0.4.10`).
 
-A model can describe a scheduler, a protocol, or several interacting automata.
-The engine computes logical state changes and outbound action plans. A host
-application executes those plans and supplies any results as subsequent typed inputs.
+A model combines recursive typed state schemas, first-class finite relational
+algebra, same-snapshot concurrent causal rounds, on-demand temporal product
+checking (`EmbeddingExpand × ClaimMonitor`), occurrence-owned causal capture,
+and declarative outbound action plans (`ActionPlan`). The engine computes
+logical state transitions and call proposals without ambient clock, filesystem,
+network, or host authority; a host application executes physical effects and
+supplies outcomes as subsequent typed inputs.
 
 Licensed under [GNU AGPL version 3 only](LICENSE) (`AGPL-3.0-only`).
 Copyright (c) 2026 Ziang-Chen. The grant includes historical versions, including
@@ -175,9 +174,12 @@ An explanatory model of DTESSL's construction is:
 
 $`q`$ is monitor state and $`L`$ supplies observations of the logical step. Monitor
 state stays separate from the user's StateSchema. The Solver explores reachable
-product nodes on demand for finite-prefix, deadlock, or lasso counterexamples.
-Unsupported fragments and exhausted search budgets must not be reported as
-proofs; they retain an `inconclusive` result.
+product nodes under an explicit profile (`single-transition`, `open-event`,
+`atomic-transition-bag`, or `atomic-event-bag`), shares expanded base graphs
+across Claims on one Solver instance, searches for finite-prefix, deadlock, or
+lasso counterexamples, and emits round `OccurrenceInput` batches replayable on
+the production `Engine`. Unsupported fragments and exhausted search budgets are
+never reported as proofs; they return `inconclusive` or `bounded-verified`.
 
 For a closed finite trace $`\pi=E_0\ldots E_n`$, basic temporal operators read:
 
@@ -207,10 +209,14 @@ An `eventually` capture also retains the interval from each anchor to its first
 witness. Procedure labels provide grouping; they do not pull every unrelated
 occurrence of that procedure into a capture.
 
-The visible selection differs from replay input. A `TraceArtifact` preserves the
-typed input prefix from the initial state through the last selected round. The
-same core recomputes paths, Embeddings, causal edges, and ActionPlans from this
-prefix. `capture projected` is observational and cannot be replayed.
+The visible selection is kept distinct from replay input. A `TraceArtifact`
+preserves the typed input prefix from the initial state through the last
+selected round, while closed capture also runs a fresh independent replay over
+the selected causal closure alone: when omitting unselected inputs preserves
+every chosen route, read/write valuation, optimizer score, and ActionPlan,
+`reduced_trace_artifact` (`independent_slice_replayable=true`) provides a
+verified standalone slice; otherwise counterfactual interference is reported
+explicitly. `capture projected` is observational and cannot be replayed.
 
 ### 6. Logical changes and external effects
 
@@ -383,6 +389,7 @@ build/dtessl plans examples/relations.dtessl
 build/dtessl highlight examples/scheduler.dtessl
 build/dtessl bench examples/encoding/stage1_dense_state/ring_32.dtessl Advance 10000
 build/dtessl verify-claim examples/claims/safety_counterexample.dtessl NoFailure
+build/dtessl verify-claim examples/claims/concurrent_swap_hazard.dtessl NoSwap --profile=atomic-transition-bag
 build/dtessl claims examples/temporal_trace.dtessl History
 build/dtessl verify-claim examples/temporal_procedure.dtessl StartedSinceDone
 build/dtessl replay examples/core_logic.dtessl Submit minimum=2

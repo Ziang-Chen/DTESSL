@@ -1,21 +1,14 @@
-#include "dtessl/dtessl.hpp"
-#include "dtessl/backend.hpp"
-#include "dtessl/language_service.hpp"
-#include "dtessl/solver.hpp"
+#include "internal_ast.hpp"
 
-#include <algorithm>
 #include <charconv>
 #include <cctype>
-#include <functional>
 #include <iterator>
-#include <limits>
-#include <optional>
 #include <sstream>
-#include <tuple>
-#include <unordered_set>
 #include <variant>
 
 namespace dtessl {
+using namespace internal;
+namespace internal {
 namespace {
 
 enum class TokenKind { Identifier, Integer, String, Symbol, Newline, Indent, Dedent, End };
@@ -249,577 +242,6 @@ std::vector<Token> lex(std::string_view source,
   result.push_back({TokenKind::End, "<end>", line_number, 1, source.size(), 0});
   return result;
 }
-
-struct FiniteDomainSpec {
-  enum class Kind { Enumeration, IntegerRange };
-  Kind kind{Kind::Enumeration};
-  std::vector<Value> values;
-  ExactInt begin{0};
-  ExactInt stride{1};
-  ExactInt end{0};
-
-  friend bool operator==(const FiniteDomainSpec&,
-                         const FiniteDomainSpec&) = default;
-};
-
-struct DataType {
-  enum class Kind {
-    Bool,
-    Int,
-    Rational,
-    String,
-    List,
-    Set,
-    Map,
-    Bag,
-    Tuple,
-    Relation,
-    Named,
-    Option,
-    Result,
-  };
-
-  Kind kind{Kind::Bool};
-  std::string name;
-  std::shared_ptr<DataType> first;
-  std::shared_ptr<DataType> second;
-  std::vector<DataType> elements;
-  bool direct_relation_row{false};
-  // Empty means the canonical unbounded/exact DTESSL representation. Fixed
-  // machine traits remain logical refinements; they never change Value bytes.
-  std::string specific_trait;
-  std::shared_ptr<FiniteDomainSpec> finite_domain;
-
-  explicit DataType(Kind value = Kind::Bool) : kind(value) {}
-  DataType(Kind value, DataType nested)
-      : kind(value), first(std::make_shared<DataType>(std::move(nested))) {}
-  DataType(Kind value, DataType key, DataType item)
-      : kind(value),
-        first(std::make_shared<DataType>(std::move(key))),
-        second(std::make_shared<DataType>(std::move(item))) {}
-  DataType(Kind value, std::string identity) : kind(value), name(std::move(identity)) {}
-  DataType(Kind value, std::vector<DataType> fields)
-      : kind(value), elements(std::move(fields)) {}
-
-  friend bool operator==(const DataType& left, const DataType& right) {
-    if (left.kind != right.kind || left.name != right.name ||
-        left.specific_trait != right.specific_trait ||
-        left.direct_relation_row != right.direct_relation_row ||
-        left.elements != right.elements) return false;
-    if (static_cast<bool>(left.first) != static_cast<bool>(right.first) ||
-        static_cast<bool>(left.second) != static_cast<bool>(right.second)) return false;
-    if ((left.first && *left.first != *right.first) ||
-        (left.second && *left.second != *right.second)) return false;
-    if (static_cast<bool>(left.finite_domain) !=
-        static_cast<bool>(right.finite_domain)) return false;
-    return !left.finite_domain || *left.finite_domain == *right.finite_domain;
-  }
-};
-
-DataType bool_type() { return DataType(DataType::Kind::Bool); }
-DataType int_type() { return DataType(DataType::Kind::Int); }
-DataType rational_type() { return DataType(DataType::Kind::Rational); }
-DataType string_type() { return DataType(DataType::Kind::String); }
-
-struct TypeField {
-  std::string name;
-  DataType type;
-};
-
-struct VariantConstructor {
-  std::string name;
-  std::optional<DataType> payload;
-};
-
-struct TypeDefinition {
-  enum class Kind { Record, Variant, Newtype, Name };
-  Kind kind{Kind::Record};
-  std::string name;
-  std::vector<TypeField> fields;
-  std::vector<VariantConstructor> constructors;
-  std::optional<DataType> underlying;
-};
-
-using TypeRegistry = std::map<std::string, TypeDefinition, std::less<>>;
-
-#include "frontend_ast.cpp"
-
-ExprPtr make_literal(Value value, std::size_t line = 0, std::size_t column = 0) {
-  auto expr = std::make_shared<Expr>();
-  expr->kind = Expr::Kind::Literal;
-  expr->literal = std::move(value);
-  expr->line = line;
-  expr->column = column;
-  return expr;
-}
-
-ExprPtr make_name(std::string name, std::size_t line = 0, std::size_t column = 0) {
-  auto expr = std::make_shared<Expr>();
-  expr->kind = Expr::Kind::Name;
-  expr->text = std::move(name);
-  expr->line = line;
-  expr->column = column;
-  return expr;
-}
-
-ExprPtr make_unary(std::string op, ExprPtr operand) {
-  auto expr = std::make_shared<Expr>();
-  expr->kind = Expr::Kind::Unary;
-  expr->text = std::move(op);
-  expr->left = std::move(operand);
-  expr->line = expr->left ? expr->left->line : 0;
-  expr->column = expr->left ? expr->left->column : 0;
-  return expr;
-}
-
-ExprPtr make_binary(std::string op, ExprPtr left, ExprPtr right) {
-  auto expr = std::make_shared<Expr>();
-  expr->kind = Expr::Kind::Binary;
-  expr->text = std::move(op);
-  expr->left = std::move(left);
-  expr->right = std::move(right);
-  expr->line = expr->left ? expr->left->line : 0;
-  expr->column = expr->left ? expr->left->column : 0;
-  return expr;
-}
-
-ExprPtr make_relation_match(std::string relation, ExprPtr left, ExprPtr right) {
-  auto expr = std::make_shared<Expr>();
-  expr->kind = Expr::Kind::RelationMatch;
-  expr->text = std::move(relation);
-  expr->left = std::move(left);
-  expr->right = std::move(right);
-  expr->line = expr->left ? expr->left->line : 0;
-  expr->column = expr->left ? expr->left->column : 0;
-  return expr;
-}
-
-struct Field {
-  enum class Merge { Reject, Equal, Union };
-  std::string name;
-  DataType type;
-  Value initial;
-  Merge merge{Merge::Reject};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-using ContextId = std::size_t;
-using StateId = std::size_t;
-using TransitionId = std::size_t;
-using RouteId = std::size_t;
-constexpr std::size_t invalid_dense_id = std::numeric_limits<std::size_t>::max();
-
-struct CaptureBinding {
-  std::string trace;
-  std::string session{"default"};
-
-  friend bool operator<(const CaptureBinding& left,
-                        const CaptureBinding& right) {
-    return std::tie(left.trace, left.session) <
-           std::tie(right.trace, right.session);
-  }
-};
-
-using CaptureBindings = std::set<CaptureBinding>;
-
-struct State {
-  std::string name;
-  std::string context;
-  ContextId context_id{invalid_dense_id};
-  StateId state_id{invalid_dense_id};
-  bool initial{false};
-  // Active semantic ancestors for a recursively declared control state.
-  // They are expanded into transition patterns during verification.
-  std::vector<std::string> ancestors;
-  // Structural controls implied by one product branch. They are source-level
-  // aliases for this executable choice value, not additional runtime axes.
-  std::vector<std::string> aliases;
-  std::vector<Field> fields;
-  std::vector<ExprPtr> invariants;
-  CaptureBindings captures;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-// Recursive semantic state schema.  Product children coexist, Choice children
-// select exactly one Control alternative, and Value leaves carry typed state.
-// Runtime dense state/context IDs are a lowering of this tree, not its meaning.
-struct StateSchemaNode {
-  enum class Kind { Product, Choice, Control, Value };
-  Kind kind{Kind::Product};
-  std::string name;
-  std::string canonical_path;
-  std::vector<StateSchemaNode> children;
-  std::optional<Field> value;
-  std::vector<ExprPtr> invariants;
-  bool product_branch{false};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct StateSchema {
-  std::string name;
-  std::string context;
-  bool initial{false};
-  StateSchemaNode root;
-  std::vector<ExprPtr> invariants;
-  CaptureBindings captures;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct ParsedStateDeclaration {
-  StateSchema schema;
-  std::vector<State> lowered_states;
-};
-
-struct Parameter {
-  std::string name;
-  DataType type;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-// A declared relation is a typed, lazy relational plan.  Membership can run
-// its predicate directly; consumers that need rows enumerate its generators
-// only on demand.  No declaration owns mutable rows.
-struct RelationDeclaration {
-  std::string name;
-  // Optional lexical state-value scope.  It only shortens qualified state
-  // reads (for example `credits` -> `scheduler.credits`); it is neither an
-  // authority token nor an implicit mutable capture.
-  std::string context;
-  std::vector<Parameter> parameters;
-  std::vector<ComprehensionClause> clauses;
-  // A derived relation is an intensional RelationPlan with an explicit
-  // extensional result type. It is evaluated against the current Embedding
-  // only when membership, algebra, or collection consumption demands rows.
-  ExprPtr derived_expression;
-  DataType type;
-  bool enumerable{false};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-using RelationRegistry =
-    std::map<std::string, RelationDeclaration, std::less<>>;
-
-struct FunctionDeclaration {
-  std::string name;
-  std::vector<Parameter> parameters;
-  DataType result;
-  ExprPtr body;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-using FunctionRegistry = std::map<std::string, FunctionDeclaration, std::less<>>;
-
-struct ActionPortDeclaration {
-  std::string name;
-  std::vector<DataType> parameters;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct ActionExpr {
-  enum class Kind { Call, DoCall, Sequence, Parallel };
-  Kind kind{Kind::Call};
-  // Call: local action label + typed port name. DoCall: optional invocation
-  // label + named do definition.
-  std::string label;
-  std::string function;
-  std::vector<ExprPtr> arguments;
-  std::string context;
-  std::vector<std::shared_ptr<ActionExpr>> children;
-};
-
-struct EffectContractExpr {
-  EffectContextPolicy context{EffectContextPolicy::Inherited};
-  EffectResultPolicy result{EffectResultPolicy::Opaque};
-  EffectDeliveryPolicy delivery{EffectDeliveryPolicy::Unspecified};
-  EffectOrderingPolicy ordering{EffectOrderingPolicy::Unspecified};
-  EffectRetryPolicy retry{EffectRetryPolicy::Unspecified};
-  EffectReplayPolicy replay{EffectReplayPolicy::Suppress};
-  ExprPtr idempotency_key;
-  ExprPtr consistency_key;
-  ExprPtr ordering_key;
-};
-
-struct DoDeclaration {
-  std::string name;
-  std::vector<Parameter> parameters;
-  std::string context;
-  EffectContractExpr contract;
-  std::shared_ptr<ActionExpr> body;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-using DoRegistry = std::map<std::string, DoDeclaration, std::less<>>;
-
-struct Assignment {
-  std::string field;
-  ExprPtr value;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct StateBinding {
-  std::string state;
-  std::string context;
-  std::size_t line{0};
-  std::size_t column{0};
-  ContextId context_id{invalid_dense_id};
-  StateId state_id{invalid_dense_id};
-};
-
-struct TransitionTarget {
-  StateBinding binding;
-  std::vector<Assignment> assignments;
-};
-
-// One application of a pure named state-relation template.  It only constrains
-// the current Embedding; it cannot own an after-Embedding, updates, actions, or
-// temporal obligations.  A Transition owns all state construction.
-struct RelationConstraint {
-  std::string name;
-  std::vector<StateBinding> pattern;
-  ExprPtr condition{make_literal(Value(true))};
-  std::string lexical_context;
-  std::set<std::string, std::less<>> reads;
-};
-
-struct StateRelationRoute {
-  std::string name;
-  std::vector<StateBinding> pattern;
-  ExprPtr condition{make_literal(Value(true))};
-  std::string lexical_context;
-};
-
-struct StateRelationTemplate {
-  std::string name;
-  std::string context;
-  std::vector<StateRelationRoute> routes;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct TransitionAlternative {
-  // One intensional relation branch from a conjunctive before Embedding
-  // pattern to one atomically constructed after Embedding.  `action` is
-  // attached lowering metadata, not part of relation satisfaction.
-  std::string name;
-  std::vector<StateBinding> from;
-  std::vector<TransitionTarget> to;
-  ExprPtr condition{make_literal(Value(true))};
-  std::shared_ptr<ActionExpr> action;
-  std::shared_ptr<struct TemporalExpr> obligation;
-  std::set<std::string, std::less<>> reads;
-  std::set<std::string, std::less<>> writes;
-  std::string lexical_context;
-  std::vector<RelationConstraint> relation_constraints;
-};
-
-struct Transition {
-  std::string name;
-  // Empty for package transitions.  Anonymous transitions declared inside a
-  // procedure are visible only to that procedure's automaton instance.
-  std::string procedure_scope;
-  // Optional declaration/observation context introduced by a postfix
-  // extension header. It is not an Event alias or authority.
-  std::string declaration_context;
-  std::string event;
-  // True when the source used the canonical <before-set,after-set> union
-  // surface. Both surfaces lower to the same relation branches below.
-  bool relation_surface{false};
-  std::string optimization_scope;
-  ExprPtr optimized_score;
-  std::vector<Parameter> parameters;
-  std::string case_name;
-  std::vector<StateBinding> from;
-  std::vector<TransitionTarget> to;
-  std::vector<TransitionAlternative> alternatives;
-  ExprPtr condition{make_literal(Value(true))};
-  std::shared_ptr<ActionExpr> action;
-  std::shared_ptr<struct TemporalExpr> obligation;
-  std::set<std::string, std::less<>> reads;
-  std::set<std::string, std::less<>> writes;
-  // Per-route lexical scope. Applied relation templates retain independent
-  // predicate scopes through RelationConstraint entries.
-  std::string route_context;
-  std::vector<RelationConstraint> relation_constraints;
-  CaptureBindings captures;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-// Temporal formulas deliberately wrap the ordinary typed predicate AST.  An
-// Atom is evaluated by the same expression engine used by state invariants and
-// transition guards; only the temporal structure is owned by ClaimMonitor.
-struct TemporalExpr {
-  enum class Kind {
-    Atom,
-    TraceRelationMatch,
-    Not,
-    And,
-    Or,
-    Always,
-    Eventually,
-    Until,
-    Within,
-    Since
-  };
-  Kind kind{Kind::Atom};
-  std::string relation;
-  ExprPtr atom;
-  std::shared_ptr<TemporalExpr> left;
-  std::shared_ptr<TemporalExpr> right;
-  std::uint64_t bound{0};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-using TemporalExprPtr = std::shared_ptr<TemporalExpr>;
-
-TemporalExprPtr make_temporal_atom(ExprPtr atom) {
-  auto result = std::make_shared<TemporalExpr>();
-  result->kind = TemporalExpr::Kind::Atom;
-  result->line = atom ? atom->line : 0;
-  result->column = atom ? atom->column : 0;
-  result->atom = std::move(atom);
-  return result;
-}
-
-TemporalExprPtr make_temporal_unary(TemporalExpr::Kind kind,
-                                    TemporalExprPtr operand) {
-  auto result = std::make_shared<TemporalExpr>();
-  result->kind = kind;
-  result->line = operand ? operand->line : 0;
-  result->column = operand ? operand->column : 0;
-  result->left = std::move(operand);
-  return result;
-}
-
-TemporalExprPtr make_temporal_binary(TemporalExpr::Kind kind,
-                                     TemporalExprPtr left,
-                                     TemporalExprPtr right) {
-  auto result = std::make_shared<TemporalExpr>();
-  result->kind = kind;
-  result->line = left ? left->line : 0;
-  result->column = left ? left->column : 0;
-  result->left = std::move(left);
-  result->right = std::move(right);
-  return result;
-}
-
-TemporalExprPtr make_trace_relation_match(std::string relation,
-                                          TemporalExprPtr subject_left,
-                                          TemporalExprPtr subject_right) {
-  auto result = make_temporal_binary(TemporalExpr::Kind::TraceRelationMatch,
-                                     std::move(subject_left),
-                                     std::move(subject_right));
-  result->relation = std::move(relation);
-  return result;
-}
-
-struct TraceDeclaration {
-  std::string name;
-  std::string root_context;
-  bool has_replay{false};
-  bool has_capture{false};
-  TraceCaptureMode capture_mode{TraceCaptureMode::Closed};
-  std::vector<StateBinding> capture;
-  std::set<std::string, std::less<>> paths;
-  std::set<std::string, std::less<>> captured_procedures;
-  std::optional<CaptureTemporalRule> temporal_rule;
-  EventTrace events;
-  std::vector<std::vector<std::string>> replay_paths;
-  std::vector<std::vector<std::string>> replay_procedures;
-  std::vector<std::vector<std::string>> replay_transitions;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct ClaimDeclaration {
-  enum class TargetKind { Trace, State, Procedure, Relation };
-  std::string name;
-  TargetKind target_kind{TargetKind::Trace};
-  std::string target;
-  std::vector<std::string> contexts;
-  TemporalExprPtr property;
-  bool count_at_most{false};
-  std::string transition;
-  std::uint64_t limit{0};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct ProcedureDeclaration {
-  std::string name;
-  std::string initial_context;
-  std::vector<StateBinding> initial_states;
-  std::vector<Transition> anonymous_transitions;
-  CaptureBindings captures;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-// Semicolon-terminated, single-line quick-model syntax. These nodes preserve
-// their source identity until Parser::program lowers them into the same typed
-// State/Transition/Procedure/Trace AST used by the full surface language.
-struct CompactStateDeclaration {
-  std::vector<std::string> names;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactTransitionDeclaration {
-  struct Update {
-    std::string state;
-    std::string field;
-    ExprPtr value;
-    std::size_t line{0};
-    std::size_t column{0};
-  };
-  std::string family;
-  std::string from;
-  std::string to;
-  std::vector<std::string> from_states;
-  std::vector<std::string> to_states;
-  bool unordered_from{false};
-  bool unordered_to{false};
-  std::shared_ptr<AnonymousRelationPattern> anonymous_relation;
-  std::vector<Update> updates;
-  ExprPtr condition{make_literal(Value(true))};
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactFieldInitialization {
-  std::string state;
-  std::string field;
-  DataType type;
-  Value value;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactProcedureDeclaration {
-  std::string name;
-  std::vector<std::string> active_states;
-  std::vector<CompactFieldInitialization> fields;
-  std::string injection;
-  std::size_t line{0};
-  std::size_t column{0};
-};
-
-struct CompactTraceDeclaration {
-  std::string procedure;
-  std::size_t line{0};
-  std::size_t column{0};
-};
 
 class FlatParser {
  public:
@@ -1790,73 +1212,9 @@ class Parser {
 
 }  // namespace
 
-struct RouteStateIndexBucket {
-  std::vector<std::string> contexts;
-  std::map<std::vector<std::string>, std::vector<std::size_t>> routes;
-};
-
-struct DenseRouteStateIndexBucket {
-  std::vector<ContextId> contexts;
-  std::map<std::vector<StateId>, std::vector<RouteId>> routes;
-};
-
-struct Program::Impl {
-  TypeRegistry types;
-  FunctionRegistry functions;
-  RelationRegistry relations;
-  // Pure named current-Embedding matcher templates. Their AST contains no
-  // target, update, action, or temporal-obligation slots by construction.
-  std::map<std::string, StateRelationTemplate, std::less<>>
-      state_relation_templates;
-  std::vector<ActionPortDeclaration> action_ports;
-  DoRegistry dos;
-  std::vector<State> states;
-  std::vector<StateSchema> state_schemas;
-  std::vector<Transition> transitions;
-  std::vector<TraceDeclaration> traces;
-  std::vector<ClaimDeclaration> claims;
-  std::map<std::string, ProcedureDeclaration, std::less<>> procedures;
-  std::map<std::string, ContextId, std::less<>> context_index;
-  std::vector<std::string> context_names;
-  std::map<std::string, StateId, std::less<>> state_index;
-  std::map<std::string, StateId, std::less<>> state_alias_index;
-  std::vector<std::size_t> state_positions_by_id;
-  RawKeyMap raw_key_map;
-  std::map<std::string, TransitionId, std::less<>> transition_index;
-  std::map<std::string, std::vector<TransitionId>, std::less<>> event_index;
-  std::map<std::string, std::vector<RouteStateIndexBucket>, std::less<>>
-      route_state_index;
-  std::vector<std::vector<DenseRouteStateIndexBucket>> dense_route_state_index;
-};
-
-namespace {
-
 thread_local const FunctionRegistry* active_functions = nullptr;
 thread_local const RelationRegistry* active_relations = nullptr;
 thread_local const TypeRegistry* active_types = nullptr;
-
-class FunctionScope {
- public:
-  explicit FunctionScope(const FunctionRegistry& functions,
-                         const RelationRegistry* relations = nullptr,
-                         const TypeRegistry* types = nullptr)
-      : previous_(active_functions), previous_relations_(active_relations),
-        previous_types_(active_types) {
-    active_functions = &functions;
-    if (relations != nullptr) active_relations = relations;
-    if (types != nullptr) active_types = types;
-  }
-  ~FunctionScope() {
-    active_functions = previous_;
-    active_relations = previous_relations_;
-    active_types = previous_types_;
-  }
-
- private:
-  const FunctionRegistry* previous_;
-  const RelationRegistry* previous_relations_;
-  const TypeRegistry* previous_types_;
-};
 
 std::optional<std::pair<ExactInt, ExactInt>> integer_trait_bounds(
     std::string_view trait) {
@@ -5706,12 +5064,6 @@ const Field& find_field(const State& state, std::string_view name) {
   return *found;
 }
 
-using TypeEnvironment = std::map<std::string, DataType, std::less<>>;
-using ActionPortRegistry =
-    std::map<std::string, std::vector<DataType>, std::less<>>;
-
-#include "semantics.cpp"
-
 DataType infer_type(const ExprPtr& expr, const TypeEnvironment& state,
                     const TypeEnvironment& event, TypeEnvironment locals,
                     const TypeRegistry& types);
@@ -6911,6 +6263,98 @@ void verify_program(Program::Impl& program) {
     static_cast<void>(relation);
     reject_relation_cycle(name);
   }
+  {
+    FunctionScope relation_dep_scope(program.functions, &program.relations,
+                                     &program.types);
+    const auto expr_uses_round_or_before = [&](const auto& self,
+                                               const ExprPtr& expr) -> bool {
+      if (!expr) return false;
+      if (expr->kind == Expr::Kind::Name &&
+          (expr->text == "round" || expr->text.starts_with("before."))) {
+        return true;
+      }
+      if (self(self, expr->left) || self(self, expr->right) ||
+          self(self, expr->third)) {
+        return true;
+      }
+      for (const ExprPtr& child : expr->children) {
+        if (self(self, child)) return true;
+      }
+      for (const MatchArm& arm : expr->arms) {
+        if (self(self, arm.body)) return true;
+      }
+      for (const ComprehensionClause& clause : expr->clauses) {
+        if (self(self, clause.expression)) return true;
+      }
+      return false;
+    };
+    std::set<std::string, std::less<>> uncacheable_relations;
+    for (const auto& [name, relation] : program.relations) {
+      bool uses_temporal_env = false;
+      if (relation.derived_expression) {
+        uses_temporal_env =
+            expr_uses_round_or_before(expr_uses_round_or_before,
+                                      relation.derived_expression);
+      } else {
+        for (const ComprehensionClause& clause : relation.clauses) {
+          if (expr_uses_round_or_before(expr_uses_round_or_before,
+                                        clause.expression)) {
+            uses_temporal_env = true;
+            break;
+          }
+        }
+      }
+      if (uses_temporal_env) uncacheable_relations.insert(name);
+    }
+    bool propagated = true;
+    while (propagated) {
+      propagated = false;
+      for (const auto& [name, deps] : relation_graph) {
+        if (uncacheable_relations.contains(name)) continue;
+        for (const std::string& dep : deps) {
+          if (uncacheable_relations.contains(dep)) {
+            uncacheable_relations.insert(name);
+            propagated = true;
+            break;
+          }
+        }
+      }
+    }
+    for (auto& [name, relation] : program.relations) {
+      if (!relation.enumerable || uncacheable_relations.contains(name)) {
+        relation.cacheable = false;
+        relation.memo.reset();
+        continue;
+      }
+      const TypeEnvironment scoped = lexical_context_types(
+          relation_state_types, relation.context, relation.line,
+          relation.column);
+      std::set<std::string, std::less<>> shadowed;
+      for (const Parameter& parameter : relation.parameters) {
+        shadowed.insert(parameter.name);
+      }
+      std::set<std::string, std::less<>> local_reads;
+      if (relation.derived_expression) {
+        collect_reads(relation.derived_expression, scoped, shadowed,
+                      local_reads);
+      } else {
+        for (const ComprehensionClause& clause : relation.clauses) {
+          collect_reads(clause.expression, scoped, shadowed, local_reads);
+        }
+      }
+      relation.state_dependencies.clear();
+      for (const std::string& read : local_reads) {
+        const std::string qualified = relation.context + "." + read;
+        relation.state_dependencies.insert(
+            !relation.context.empty() &&
+                    relation_state_types.contains(qualified)
+                ? qualified
+                : read);
+      }
+      relation.cacheable = true;
+      relation.memo = std::make_shared<RelationPlanMemo>();
+    }
+  }
   for (const auto& [name, function] : program.functions) {
     if (program.types.contains(name) || program.relations.contains(name) ||
         reserved_functions.contains(name)) {
@@ -7878,27 +7322,6 @@ void verify_program(Program::Impl& program) {
   }
 }
 
-struct Environment {
-  Environment(const std::map<std::string, Value, std::less<>>& state_values,
-              const Event* current_event = nullptr,
-              std::map<std::string, Value, std::less<>> local_values = {},
-              std::uint64_t current_round = 0,
-              const std::map<std::string, Value, std::less<>>* predecessor = nullptr,
-              std::string context = {})
-      : state(state_values), event(current_event), locals(std::move(local_values)),
-        round(current_round), before_state(predecessor),
-        lexical_context(std::move(context)) {}
-
-  const std::map<std::string, Value, std::less<>>& state;
-  const Event* event{nullptr};
-  std::map<std::string, Value, std::less<>> locals;
-  std::uint64_t round{0};
-  const std::map<std::string, Value, std::less<>>* before_state{nullptr};
-  std::string lexical_context;
-};
-
-Value evaluate(const ExprPtr& expr, Environment& environment);
-
 bool is_exact_numeric(const Value& value) {
   return value.kind() == Value::Kind::Int || value.kind() == Value::Kind::Rational;
 }
@@ -8198,8 +7621,6 @@ Value resolve_name(const std::string& name, const Environment& environment) {
   }
   return value;
 }
-
-#include "relation_semantics.cpp"
 
 Value evaluate(const ExprPtr& expr, Environment& environment) {
   if (!expr) throw Error("missing expression");
@@ -8704,16 +8125,33 @@ Value evaluate(const ExprPtr& expr, Environment& environment) {
           ValueRelation output{expr->text == "join" ? left.arity + right.arity : 2U, {}};
           std::set<ValueTuple, decltype(row_less)> unique_rows(row_less);
           std::size_t work = 0;
+          std::map<Value, std::vector<const ValueTuple*>, RelationValueKeyLess>
+              right_index;
+          for (const ValueTuple& rhs : right.rows) {
+            if (++work > relation_work_limit) {
+              throw Error("relation join exceeds work budget");
+            }
+            right_index[relation_equality_key(rhs.fields[right_column])]
+                .push_back(&rhs);
+          }
           for (const ValueTuple& lhs : left.rows) {
-            for (const ValueTuple& rhs : right.rows) {
-              if (++work > relation_work_limit) throw Error("relation join exceeds work budget");
-              if (!equal_values(lhs.fields[left_column], rhs.fields[right_column])) continue;
+            if (++work > relation_work_limit) {
+              throw Error("relation join exceeds work budget");
+            }
+            const auto matches = right_index.find(
+                relation_equality_key(lhs.fields[left_column]));
+            if (matches == right_index.end()) continue;
+            for (const ValueTuple* rhs : matches->second) {
+              if (++work > relation_work_limit) {
+                throw Error("relation join exceeds work budget");
+              }
               ValueTuple row;
               if (expr->text == "join") {
                 row.fields = lhs.fields;
-                row.fields.insert(row.fields.end(), rhs.fields.begin(), rhs.fields.end());
+                row.fields.insert(row.fields.end(), rhs->fields.begin(),
+                                  rhs->fields.end());
               } else {
-                row.fields = {lhs.fields[0], rhs.fields[1]};
+                row.fields = {lhs.fields[0], rhs->fields[1]};
               }
               unique_rows.insert(std::move(row));
               if (unique_rows.size() > relation_row_limit) {
@@ -8807,11 +8245,6 @@ void verify_invariants(const State& state,
   }
 }
 
-struct Fragment {
-  std::vector<std::size_t> entries;
-  std::vector<std::size_t> exits;
-};
-
 std::string resolve_context(const std::string& context, const Environment& environment,
                             const State& state) {
   if (context.empty()) return state.context;
@@ -8828,10 +8261,10 @@ Fragment build_plan(const std::shared_ptr<ActionExpr>& action, Environment& envi
                     const State& state, ActionPlan& plan,
                     std::unordered_set<std::string>& labels,
                     const DoRegistry& dos,
-                    std::string label_prefix = {},
-                    std::string inherited_context = {},
-                    const DoDeclaration* active_do = nullptr,
-                    std::set<std::string, std::less<>> expansion = {}) {
+                    std::string label_prefix,
+                    std::string inherited_context,
+                    const DoDeclaration* active_do,
+                    std::set<std::string, std::less<>> expansion) {
   if (action->kind == ActionExpr::Kind::DoCall) {
     const auto found = dos.find(action->function);
     if (found == dos.end()) {
@@ -8963,7 +8396,7 @@ std::string escape_string(std::string_view value) {
   return result;
 }
 
-}  // namespace
+}  // namespace internal
 
 Value::Value(bool value) : kind_(Kind::Bool), bool_value_(value) {}
 Value::Value(std::int64_t value) : kind_(Kind::Int), int_value_(value) {}
@@ -9229,8 +8662,6 @@ Program parse(std::string_view source) {
   return Program(std::move(implementation));
 }
 
-#include "runtime.cpp"
-#include "solver.cpp"
 std::string value_text(const Value& value) {
   switch (value.kind()) {
     case Value::Kind::Bool: return value.as_bool() ? "true" : "false";
@@ -9491,8 +8922,6 @@ std::string result_text(const StepResult& result) {
   out << "}\n";
   return out.str();
 }
-
-#include "backend.cpp"
 
 namespace {
 

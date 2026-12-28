@@ -1,0 +1,25 @@
+// Cross-read / disjoint-write concurrency hazard:
+// Under single-transition exploration, only (false, true), (true, true) and
+// (false, false) are reachable, so NoSwap holds. Under simultaneous atomic-bag
+// exploration, CopyY | CopyX reads the shared before-snapshot (false, true)
+// and commits (true, false), violating NoSwap in one round.
+
+state RegisterPair @ pair initial:
+  x: bool = false
+  y: bool = true
+
+transition CopyY():
+  case copy (RegisterPair @ pair) -> (RegisterPair @ pair):
+    set @ pair:
+      x = before.y
+
+transition CopyX():
+  case copy (RegisterPair @ pair) -> (RegisterPair @ pair):
+    set @ pair:
+      y = before.x
+
+procedure PairRun @ pair:
+  initial (RegisterPair @ pair)
+
+Claim NoSwap @ procedure PairRun:
+  always(not (x and not y))

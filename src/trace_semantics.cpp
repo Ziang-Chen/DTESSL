@@ -1,13 +1,9 @@
-// Finite-trace semantics. This file is included once by runtime.cpp after the
-// private typed trace AST is available. It owns trace-position relations and
-// temporal recursion; instantaneous predicates are delegated to semantics.cpp.
+#include "internal_ast.hpp"
 
-struct TemporalFrame {
-  const std::map<std::string, Value, std::less<>>* state;
-  std::uint64_t round;
-};
+// Finite-trace semantics. Owns trace-position relations and temporal recursion;
+// instantaneous predicates are delegated to semantics.cpp.
 
-using TemporalMemoKey = std::pair<const TemporalExpr*, std::size_t>;
+namespace dtessl::internal {
 
 bool evaluate_temporal(const TemporalExprPtr& expression,
                        const std::vector<TemporalFrame>& frames,
@@ -124,3 +120,5 @@ std::uint64_t temporal_witness_round(const TemporalExprPtr& expression,
   }
   return frames.back().round;
 }
+
+}  // namespace dtessl::internal

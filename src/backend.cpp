@@ -1,7 +1,11 @@
+#include "internal_ast.hpp"
+
 // Backend-neutral feature discovery and backend projection negotiation.
-//
-// This private textual fragment is included after the typed Program model. It
-// deliberately depends on semantics, not parser syntax or solver internals.
+// Deliberately depends on verified Program semantics, not parser syntax or
+// solver internals.
+
+namespace dtessl {
+using namespace internal;
 
 namespace {
 
@@ -492,3 +496,5 @@ std::string_view projection_name(Projection projection) noexcept {
   }
   return "unknown";
 }
+
+}  // namespace dtessl

@@ -1,11 +1,13 @@
-// Execution half of the implementation. It is included once by frontend.cpp
-// so the private typed AST remains hidden without creating a second public IR.
-// All Engine/RuntimeContext round, dispatch, replay and capture behavior lives
-// here; parsing and verification remain in frontend.cpp.
+#include "internal_ast.hpp"
+
+// Execution translation unit. All Engine/RuntimeContext round, dispatch, replay
+// and capture behavior lives here; parsing and verification remain in
+// frontend.cpp.
+
+namespace dtessl {
+using namespace internal;
 
 namespace {
-
-#include "capture_semantics.cpp"
 
 TraceArtifact make_trace_artifact(
     const std::vector<ParallelStepResult>& rounds,
@@ -24,6 +26,186 @@ TraceArtifact make_trace_artifact(
     if (!saved.inputs.empty()) artifact.rounds.push_back(std::move(saved));
   }
   return artifact;
+}
+
+struct SliceVerificationResult {
+  bool independent{false};
+  std::optional<TraceArtifact> artifact;
+  std::string detail;
+};
+
+SliceVerificationResult verify_independent_capture_slice(
+    const Program& program,
+    const std::vector<ParallelStepResult>& full_rounds,
+    const CaptureSelection& selection,
+    const std::map<std::string, std::string, std::less<>>& all_procedure_contexts) {
+  SliceVerificationResult outcome;
+  if (program.empty() || selection.occurrences.empty() ||
+      selection.rounds.empty()) {
+    outcome.detail = "capture selection contains no occurrences";
+    return outcome;
+  }
+
+  struct SelectedRound {
+    std::uint64_t round{0};
+    std::vector<const StepResult*> steps;
+    std::vector<OccurrenceInput> inputs;
+  };
+  std::vector<SelectedRound> selected_rounds;
+  bool has_free = false;
+  bool has_procedure = false;
+  for (const ParallelStepResult& round : full_rounds) {
+    if (!selection.rounds.contains(round.round)) continue;
+    SelectedRound entry;
+    entry.round = round.round;
+    for (const StepResult& step : round.transitions) {
+      if (!selection.occurrences.contains(step.id)) continue;
+      entry.steps.push_back(&step);
+      entry.inputs.push_back(step.input);
+      if (step.input.target_procedure.empty()) has_free = true;
+      else has_procedure = true;
+    }
+    if (!entry.steps.empty()) selected_rounds.push_back(std::move(entry));
+  }
+  if (selected_rounds.empty()) {
+    outcome.detail = "capture selection matched no executable rounds";
+    return outcome;
+  }
+  if (has_free && has_procedure) {
+    outcome.detail =
+        "capture slice mixes free Engine steps and procedure occurrences";
+    return outcome;
+  }
+
+  const auto matches_original = [&](const StepResult& actual,
+                                    const StepResult& original,
+                                    std::string& mismatch) {
+    if (actual.input != original.input) {
+      mismatch = "input mismatch on occurrence " + original.id;
+      return false;
+    }
+    if (actual.transition != original.transition) {
+      mismatch = "route changed from " + original.transition + " to " +
+                 actual.transition;
+      return false;
+    }
+    if (actual.from_state != original.from_state ||
+        actual.to_state != original.to_state) {
+      mismatch = "control topology changed for " + original.transition;
+      return false;
+    }
+    if (actual.optimization_scope != original.optimization_scope ||
+        actual.optimized_score != original.optimized_score) {
+      mismatch = "optimized_score changed for " + original.transition;
+      return false;
+    }
+    if (actual.actions != original.actions) {
+      mismatch = "ActionPlan changed for " + original.transition;
+      return false;
+    }
+    for (const std::string& field : original.reads) {
+      const auto orig_val = original.before_state.find(field);
+      const auto act_val = actual.before_state.find(field);
+      if ((orig_val == original.before_state.end()) !=
+              (act_val == actual.before_state.end()) ||
+          (orig_val != original.before_state.end() &&
+           orig_val->second != act_val->second)) {
+        mismatch = "read field '" + field + "' diverged before " +
+                   original.transition;
+        return false;
+      }
+    }
+    for (const std::string& field : original.writes) {
+      const auto orig_val = original.state.find(field);
+      const auto act_val = actual.state.find(field);
+      if ((orig_val == original.state.end()) !=
+              (act_val == actual.state.end()) ||
+          (orig_val != original.state.end() &&
+           orig_val->second != act_val->second)) {
+        mismatch = "written field '" + field + "' diverged after " +
+                   original.transition;
+        return false;
+      }
+    }
+    return true;
+  };
+
+  TraceArtifact reduced;
+  try {
+    if (has_free) {
+      Engine engine(program);
+      for (const SelectedRound& entry : selected_rounds) {
+        ParallelStepResult actual =
+            engine.step_occurrences_at(entry.inputs, entry.round);
+        if (actual.transitions.size() != entry.steps.size()) {
+          outcome.detail = "round " + std::to_string(entry.round) +
+                           " decision count changed under reduced replay";
+          return outcome;
+        }
+        for (std::size_t idx = 0; idx < entry.steps.size(); ++idx) {
+          std::string mismatch;
+          if (!matches_original(actual.transitions[idx], *entry.steps[idx],
+                                mismatch)) {
+            outcome.detail = "omitted inputs affect round " +
+                             std::to_string(entry.round) + ": " + mismatch;
+            return outcome;
+          }
+        }
+        reduced.rounds.push_back(
+            TraceArtifactRound{entry.round, entry.inputs, std::move(actual)});
+      }
+    } else {
+      RuntimeContext runtime(program);
+      for (const std::string& procedure : selection.procedures) {
+        const auto ctx = all_procedure_contexts.find(procedure);
+        if (ctx != all_procedure_contexts.end()) {
+          reduced.procedure_contexts.emplace(procedure, ctx->second);
+        }
+        runtime.start(procedure);
+      }
+      for (const SelectedRound& entry : selected_rounds) {
+        std::vector<std::pair<std::string, TransitionInput>> injections;
+        injections.reserve(entry.inputs.size());
+        for (const OccurrenceInput& occurrence : entry.inputs) {
+          injections.emplace_back(
+              occurrence.target_procedure,
+              TransitionInput{occurrence.symbol, occurrence.fields});
+        }
+        ParallelStepResult actual = runtime.inject_at(injections, entry.round);
+        if (actual.transitions.size() != entry.steps.size()) {
+          outcome.detail = "round " + std::to_string(entry.round) +
+                           " decision count changed under reduced replay";
+          return outcome;
+        }
+        for (std::size_t idx = 0; idx < entry.steps.size(); ++idx) {
+          std::string mismatch;
+          if (!matches_original(actual.transitions[idx], *entry.steps[idx],
+                                mismatch)) {
+            outcome.detail = "omitted inputs affect round " +
+                             std::to_string(entry.round) + ": " + mismatch;
+            return outcome;
+          }
+        }
+        std::vector<OccurrenceInput> canonical_inputs;
+        canonical_inputs.reserve(actual.transitions.size());
+        for (const StepResult& step : actual.transitions) {
+          canonical_inputs.push_back(step.input);
+        }
+        reduced.rounds.push_back(TraceArtifactRound{
+            entry.round, std::move(canonical_inputs), std::move(actual)});
+      }
+    }
+  } catch (const Error& error) {
+    outcome.detail =
+        "omitted inputs required for slice admission: " + std::string(error.what());
+    return outcome;
+  }
+
+  outcome.independent = true;
+  outcome.artifact = std::move(reduced);
+  outcome.detail =
+      "selected causal closure replays independently without omitted inputs";
+  return outcome;
 }
 
 }  // namespace
@@ -945,10 +1127,17 @@ TraceSnapshot RuntimeContext::snapshot(std::string_view name) const {
     result.procedure_states.emplace(procedure, engine->values());
     result.procedure_contexts.emplace(procedure, engine->initial_context());
   }
-  if (!result.rounds.empty()) {
+    if (!result.rounds.empty()) {
     result.final_state = result.rounds.back().state;
     result.trace_artifact = make_trace_artifact(
         result.rounds, result.rounds.back().round, result.procedure_contexts);
+    result.reduced_trace_artifact = result.trace_artifact;
+    result.independent_slice_replayable =
+        !result.trace_artifact->rounds.empty();
+    if (result.independent_slice_replayable) {
+      result.slice_replay_detail =
+          "complete runtime history replays independently";
+    }
   }
   result.replayable = result.trace_artifact.has_value() &&
       !result.trace_artifact->rounds.empty();
@@ -970,7 +1159,10 @@ TraceSnapshot RuntimeContext::snapshot(std::string_view name) const {
   result.captured_procedures = declaration->captured_procedures;
   result.temporal_rule = declaration->temporal_rule;
   result.trace_artifact.reset();
+  result.reduced_trace_artifact.reset();
   result.replayable = false;
+  result.independent_slice_replayable = false;
+  result.slice_replay_detail.clear();
   for (const StateBinding& binding : declaration->capture) {
     result.captured_contexts.insert(binding.context);
     result.captured_states.emplace(binding.context, binding.state);
@@ -987,6 +1179,12 @@ TraceSnapshot RuntimeContext::snapshot(std::string_view name) const {
     for (const auto& [procedure, engine] : impl_->engines) {
       artifact_contexts.emplace(procedure, engine->initial_context());
     }
+    const SliceVerificationResult slice_check =
+        verify_independent_capture_slice(impl_->program, result.rounds,
+                                         selection, artifact_contexts);
+    result.independent_slice_replayable = slice_check.independent;
+    result.reduced_trace_artifact = slice_check.artifact;
+    result.slice_replay_detail = slice_check.detail;
     result.trace_artifact = make_trace_artifact(
         result.rounds, *selection.rounds.rbegin(), std::move(artifact_contexts));
   }
@@ -1302,7 +1500,10 @@ TraceSnapshot replay_trace_artifact(
       result.mode = TraceCaptureMode::Closed;
       result.closed = true;
       result.replayable = true;
+      result.independent_slice_replayable = true;
+      result.slice_replay_detail = "verified trace artifact replay";
       result.trace_artifact = artifact;
+      result.reduced_trace_artifact = artifact;
       for (const TraceArtifactRound& round : artifact.rounds) {
         ParallelStepResult actual = engine.step_occurrences_at(
             round.inputs, round.round);
@@ -1327,7 +1528,10 @@ TraceSnapshot replay_trace_artifact(
     }
     TraceSnapshot result = runtime.snapshot("trace-artifact-replay");
     result.trace_artifact = artifact;
+    result.reduced_trace_artifact = artifact;
     result.replayable = true;
+    result.independent_slice_replayable = true;
+    result.slice_replay_detail = "verified trace artifact replay";
     return result;
   };
   const TraceSnapshot first = execute();
@@ -1525,6 +1729,13 @@ TraceSnapshot run_named_trace(const Program& program, std::string_view name) {
     if ((!found->has_capture ||
          found->capture_mode == TraceCaptureMode::Closed) &&
         !selection.rounds.empty()) {
+      const SliceVerificationResult slice_check =
+          verify_independent_capture_slice(
+              program, execution.logical.rounds, selection,
+              execution.snapshot.procedure_contexts);
+      execution.snapshot.independent_slice_replayable = slice_check.independent;
+      execution.snapshot.reduced_trace_artifact = slice_check.artifact;
+      execution.snapshot.slice_replay_detail = slice_check.detail;
       execution.snapshot.trace_artifact = make_trace_artifact(
           execution.logical.rounds, *selection.rounds.rbegin(),
           execution.snapshot.procedure_contexts);
@@ -1625,7 +1836,10 @@ TraceSnapshot run_named_trace(const Program& program, std::string_view name) {
       };
       if (found->capture_mode == TraceCaptureMode::Projected) {
         execution.snapshot.replayable = false;
+        execution.snapshot.independent_slice_replayable = false;
+        execution.snapshot.slice_replay_detail.clear();
         execution.snapshot.trace_artifact.reset();
+        execution.snapshot.reduced_trace_artifact.reset();
         execution.snapshot.procedure_artifacts.clear();
         execution.snapshot.causal_gaps.push_back(
             "projected capture omits decisions outside selected procedures, paths, or contexts");
@@ -1761,8 +1975,6 @@ TraceSnapshot run_named_trace(const Program& program, std::string_view name) {
 }
 
 namespace {
-
-#include "trace_semantics.cpp"
 
 PropertyScope property_scope(const ClaimDeclaration& claim) {
   switch (claim.target_kind) {
@@ -1966,6 +2178,14 @@ TraceSnapshot Engine::captured_trace(std::string_view name, bool close) const {
     result.trace_artifact = make_trace_artifact(
         result.rounds, *selection.rounds.rbegin());
     result.replayable = close && !result.trace_artifact->rounds.empty();
+    if (close) {
+      const SliceVerificationResult slice_check =
+          verify_independent_capture_slice(program_, result.rounds, selection,
+                                           {});
+      result.independent_slice_replayable = slice_check.independent;
+      result.reduced_trace_artifact = slice_check.artifact;
+      result.slice_replay_detail = slice_check.detail;
+    }
   }
   for (auto round = result.rounds.begin(); round != result.rounds.end();) {
     round->transitions.erase(
@@ -2037,3 +2257,5 @@ std::string_view claim_status_name(ClaimStatus status) noexcept {
   }
   return "unknown";
 }
+
+}  // namespace dtessl

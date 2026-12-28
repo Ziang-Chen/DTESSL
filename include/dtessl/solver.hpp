@@ -111,9 +111,29 @@ class EmbeddingStore {
   std::map<std::vector<std::uint8_t>, std::size_t> raw_content_index_;
 };
 
+enum class SolverExplorationProfile {
+  // Explicit named single TransitionId input per edge (default).
+  SingleTransition,
+  // Open Event dispatch per edge: transition families sharing an Event compete
+  // through ordinary runtime dispatch.
+  OpenEvent,
+  // Bounded simultaneous atomic round bags (1..max_batch_size) of named
+  // TransitionInputs evaluated against one shared before-snapshot.
+  AtomicTransitionBag,
+  // Bounded simultaneous atomic round bags (1..max_batch_size) of open Events
+  // evaluated against one shared before-snapshot.
+  AtomicEventBag,
+};
+
 struct SolverLimits {
   std::size_t max_embeddings{100000};
   std::size_t max_depth{1000};
+  SolverExplorationProfile profile{SolverExplorationProfile::SingleTransition};
+  // 0 selects the profile default: 1 for single-input profiles, 2 for
+  // atomic-bag profiles.
+  std::size_t max_batch_size{0};
+  // Upper bound on multiset round candidates probed per base Embedding.
+  std::size_t max_round_candidates{4096};
 };
 
 enum class ClaimSolveStatus {
@@ -127,6 +147,8 @@ struct CounterexampleFrame {
   std::size_t depth{0};
   std::string embedding_digest;
   std::string transition;
+  std::vector<std::string> transitions;
+  std::vector<OccurrenceInput> inputs;
   EmbeddingDelta delta;
   Embedding embedding;
 };
@@ -134,6 +156,8 @@ struct CounterexampleFrame {
 struct ClaimSolveResult {
   std::string claim;
   ClaimSolveStatus status{ClaimSolveStatus::Inconclusive};
+  SolverExplorationProfile profile{SolverExplorationProfile::SingleTransition};
+  std::size_t effective_max_batch_size{1};
   std::size_t explored_embeddings{0};
   std::size_t explored_edges{0};
   // Product nodes are (Embedding, ClaimMonitorState).  This can exceed
@@ -144,6 +168,7 @@ struct ClaimSolveResult {
   // Embedding. Product nodes reference these snapshots and never own copies.
   std::size_t executable_embedding_snapshots{0};
   std::size_t claim_monitor_states{0};
+  std::size_t cached_embedding_hits{0};
   std::size_t max_depth_reached{0};
   std::vector<CounterexampleFrame> counterexample;
   std::string detail;
@@ -161,13 +186,24 @@ class Solver {
   [[nodiscard]] const RawKeyMap& raw_key_map() const;
   [[nodiscard]] ClaimSolveResult verify_claim(
       std::string_view claim, SolverLimits limits = {}) const;
+  [[nodiscard]] std::size_t cached_base_embeddings() const noexcept;
 
  private:
+  struct Cache;
   Program program_;
   SolverEncoding encoding_{SolverEncoding::DenseIds};
+  mutable std::shared_ptr<Cache> cache_;
 };
 
 [[nodiscard]] std::string_view claim_solve_status_name(
     ClaimSolveStatus status) noexcept;
+[[nodiscard]] std::string_view solver_exploration_profile_name(
+    SolverExplorationProfile profile) noexcept;
+// Replays a Counterexample result through the production Engine round reducer
+// (including open-event competition and simultaneous atomic-bag rounds) and
+// verifies every frame's Embedding digest, delta and selected paths.
+[[nodiscard]] TraceResult replay_counterexample(
+    const Program& program, const ClaimSolveResult& result,
+    SolverEncoding encoding = SolverEncoding::DenseIds);
 
 }  // namespace dtessl

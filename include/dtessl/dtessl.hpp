@@ -507,7 +507,14 @@ struct TraceSnapshot {
   // Replay authority for a closed occurrence capture. It contains the typed
   // input prefix needed to derive the selected interval from initial state.
   std::optional<TraceArtifact> trace_artifact;
+  // Verified reduced TraceArtifact retaining only the causally closed selected
+  // occurrences (omitting uncaptured inputs and procedures). Populated only
+  // when a fresh replay from initial state proves that omitting the unselected
+  // inputs preserves every selected route, read/write valuation and ActionPlan.
+  std::optional<TraceArtifact> reduced_trace_artifact;
   bool replayable{false};
+  bool independent_slice_replayable{false};
+  std::string slice_replay_detail;
   std::vector<std::string> causal_gaps;
 
   friend bool operator==(const TraceSnapshot&, const TraceSnapshot&) = default;

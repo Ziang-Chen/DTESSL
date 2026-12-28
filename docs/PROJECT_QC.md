@@ -1,6 +1,6 @@
 # DTESSL Project QC Control
 
-Updated: 2026-09-30, Asia/Shanghai
+Updated: 2026-12-28, Asia/Shanghai
 
 ## Control metadata
 
@@ -8,9 +8,31 @@ Updated: 2026-09-30, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.9` correctness patch; preserve the existing language,
-  checker alphabet and capture guarantee boundaries
+- Current target: `v0.4.10` concurrent exploration, reduced-slice verification,
+  indexed relation plans and independent translation-unit compilation
 - Stop orders: none
+
+## v0.4.10 validation
+
+- macOS Apple Clang 21, CMake, C++20: all 14 library translation units compile
+  independently against `src/internal_ast.hpp` with `-Wall -Wextra -Wpedantic
+  -Wconversion -Wsign-conversion -Werror`, plus full AddressSanitizer and
+  UndefinedBehaviorSanitizer validation.
+- Solver concurrent and open-event coverage: verifies `CopyX`/`CopyY`
+  cross-read/disjoint-write hazards (`Verified` under `single-transition`,
+  replayable 2-occurrence counterexample under `atomic-transition-bag`),
+  joint-invariant batch admission, duplicate-occurrence `CountAtMost` violations,
+  open-event dispatch ambiguity detection (`Inconclusive`) and optimizer
+  disambiguation, and cross-Claim base `EmbeddingExpand` cache hits.
+- Capture reduced-slice verification: verifies both positive independent slice
+  replay (`reduced_trace_artifact` omitting unrelated rounds/procedures) and
+  negative counterfactual interference detection (omitted disabler write
+  changing optimizer route selection).
+- Relation algebra and plan cache: verifies 40/64/90-node chain transitive
+  closures within budget, 200-node DAG linear DFS `acyclic` checks without
+  4096-row closure materialization, mixed `int`/`rational` indexed equijoins,
+  and state-dependency-keyed `RelationPlan` memoization parity across both
+  `ReferenceStrings` and `DenseIds`.
 
 ## v0.4.9 validation
 
@@ -170,8 +192,8 @@ Standard, `-Werror`, and ASan/UBSan builds each pass 61/61 tests.
 | Deterministic search | E/A empty/non-empty semantics, typed select, ambiguity/no-candidate tests | Graph chooses `b` only with explicit unique lex score | pass |
 | Search budgets/plans | Static plan metadata and million-work rollback test | Budget failure leaves round zero | pass |
 | No ambient effects | Engine only returns `ActionPlan` | Host is not invoked by CLI | pass |
-| Runtime memory safety | ASan/UBSan baseline plus bounded scratch-pool unit test | Pool not yet used by parser/search hot paths | candidate |
-| Version identity | CMake/generated header target `0.4.8` | Built CLI reports `v0.4.8` | pass |
+| Runtime memory safety | ASan/UBSan baseline plus bounded scratch-pool unit test | `ScratchPool` used in Solver multiset and cycle-search hot paths | pass |
+| Version identity | CMake/generated header target `0.4.10` | Built CLI reports `v0.4.10` | pass |
 | Solver semantic seam | Public Solver owns Embedding expansion and Claim search; runtime keeps procedure/replay execution | CLI emits verified/counterexample/inconclusive status without performing ActionPlans | pass |
 | EmbeddingExpand graph | Canonical Embedding codec/store plus explicit directed adjacency; witness parent is not graph topology | Safety path and eventuality lasso fixtures emit reproducible Embedding digests | pass |
 | Compact automaton AST | Single-line parsing, direct typed-AST lowering, deterministic trace and multiline rejection tests | `examples/compact_automaton.dtessl` selects `ctodo.a_to_b` | pass |
@@ -227,35 +249,33 @@ Standard, `-Werror`, and ASan/UBSan builds each pass 61/61 tests.
 | Transition occurrence injection | Exact TransitionId plus typed fields are appended to a started procedure; no direct state mutation or case selection | Same Event family is ambiguous through legacy dispatch but exact TransitionId injection selects only its own family | pass |
 | Indexed transition search | Exact TransitionId/event index followed by active-state-signature path index; only indexed candidates evaluate `where` | Index-plan evidence and shared-Event ambiguity/bypass test pass | pass |
 | Explicit optimized choice | Typed exact after-state score, greatest unique winner, tie rollback and unchanged unannotated ambiguity rule | Runnable `optimized_transition.dtessl`, feature/plan/output evidence and positive/tie/type-error tests; all three suites pass 25/25 | pass |
-| Semantic source boundaries | Volatile parsing remains in `frontend.cpp`; instantaneous, trace and monitor semantics, runtime orchestration, Solver exploration and backend negotiation have explicit files | One public parser and one semantic route remain; standard, warning-clean and sanitizer suites pass | pass |
-| Occurrence/temporal capture closure | State/transition/procedure seeds select actual occurrences; closed capture follows explicit predecessor IDs and optional eventually intervals without requiring procedure ownership | CLI plus REPL show a transition seed excluding the later `After` edge; free Engine capture retains anchor-through-witness and generic artifact replay matches | pass |
+| Semantic source boundaries | Private AST lives in `src/internal_ast.hpp`; frontend, instantaneous/relation/capture/trace/monitor semantics, runtime, Solver and backend compile as independent translation units | One public parser and one semantic route remain; standard, `-Werror` and ASan/UBSan suites pass | pass |
+| Occurrence/temporal capture closure | State/transition/procedure seeds select actual occurrences; closed capture emits prefix `TraceArtifact` and verifies standalone `reduced_trace_artifact` slice replayability | CLI, REPL and unit tests cover independent reduced replay and counterfactual route-interference detection | pass |
 | Physical receipt isolation | Public API contains no receipt/journal ingestion | Physical completion remains outside DTESSL | pass |
 | Four AST projections | Architecture specified | Implementations absent | missing |
 
 ## Gaps and blockers
 
-- P0 gap: source AST is currently internal and has no canonical serialized form.
-- P0 gap: backend/provider contracts are designed but wait on canonical AST.
-- P1 gap: no external user dogfood model beyond the bundled fixtures.
+- P0 gap: source AST is currently internal and has no canonical serialized form (`CanonicalModule`).
+- P0 gap: backend/provider output contracts wait on `CanonicalModule` serialization.
+- P1 gap: external formal exporters (TLA+, timed automata, separation/security logics) and standalone monitor export remain Milestone 2 projections.
 
-- No blocker remains in the v0.3.2 implementation. Canonical AST serialization remains a
-  later P0 milestone dependency, not a blocker for this private-AST split.
 ## Risks
 
 - Scope: implementing all domain dialects inside the core would bloat the
   language. The P0/P1/P2 split is mandatory.
-- Verification: frontend and runtime intentionally share one private translation
-  unit while the typed AST remains internal; a future canonical AST can make
-  them independently compiled without exposing a second IR.
-- Validation: syntax remains candidate until exercised on at least one
-  non-trivial user model.
+- Verification: internal translation units now share `src/internal_ast.hpp`
+  without exposing `Program::Impl`; a versioned `CanonicalModule` remains the
+  prerequisite before freezing any external backend ABI.
+- Validation: syntax remains candidate until exercised on larger external
+  models beyond bundled fixtures.
 - Release: DTESSL tags and external VM submodule updates must remain ordered.
 
 ## Next corrective focus
 
-1. Resume typed derived data and explicit shared inputs as the next slice.
-2. Preserve the permanent native Program/EventTrace-only validation boundary.
-3. Keep external projection producers separate from DTESSL verification.
+1. Advance `v0.5.0` typed action `requires` queries and deterministic scheduler model, followed by `v0.6.0` packages and `shared input`.
+2. Define minimal `CanonicalModule` serialization and golden corpus before opening external backend lowering.
+3. Preserve the permanent native `Program`/`EventTrace`-only validation boundary and keep external projection producers separate from DTESSL verification.
 4. Reject any claim that the full language is complete until all roadmap gates
    have evidence.
 

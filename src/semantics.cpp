@@ -1,39 +1,10 @@
-// Stable instantaneous semantic relations. This file is included once by
-// frontend.cpp after the private typed AST is declared. Surface AST churn must
-// normalize into these operations rather than teaching runtime or Solver a
-// second comparison/membership implementation.
+#include "internal_ast.hpp"
 
-bool equal_values(const Value& left, const Value& right);
-int compare_values(const Value& left, const Value& right);
+// Stable instantaneous semantic relations. Surface AST churn must normalize
+// into these operations rather than teaching runtime or Solver a second
+// comparison/membership implementation.
 
-// A Property says what must hold. PropertyUse says where/when it is observed
-// and, critically, what a false or unresolved result means. Surface
-// invariant/where/ensure/Claim declarations all lower to this stable policy
-// model without losing their distinct operational behavior.
-enum class PropertyScope { State, Transition, Trace, Procedure, Relation };
-enum class PropertyTrigger { Candidate, Successor, Occurrence, Target };
-enum class PropertyFailure { Disable, Reject, Violation, Counterexample };
-enum class PropertyTruth { Satisfied, Violated, Pending };
-enum class PropertyDisposition {
-  Admit,
-  Disable,
-  Reject,
-  RecordViolation,
-  Counterexample,
-  Defer,
-};
-
-struct PropertyUse {
-  std::string name;
-  PropertyScope scope{PropertyScope::State};
-  PropertyTrigger trigger{PropertyTrigger::Target};
-  PropertyFailure failure{PropertyFailure::Counterexample};
-};
-
-struct PropertyDecision {
-  PropertyTruth truth{PropertyTruth::Pending};
-  PropertyDisposition disposition{PropertyDisposition::Defer};
-};
+namespace dtessl::internal {
 
 PropertyDecision decide_property(const PropertyUse& use,
                                  PropertyTruth truth) noexcept {
@@ -59,9 +30,6 @@ PropertyDecision decide_property(const PropertyUse& use,
 PropertyTruth property_truth(bool value) noexcept {
   return value ? PropertyTruth::Satisfied : PropertyTruth::Violated;
 }
-
-struct Environment;
-Value evaluate(const ExprPtr& expression, Environment& environment);
 
 PropertyDecision evaluate_instant_property(const ExprPtr& expression,
                                             Environment& environment,
@@ -145,3 +113,5 @@ Value evaluate_relation_match(const Expr& expression, Value left, Value right) {
   if (expression.text == ">=") return Value(order >= 0);
   throw Error("unknown relation match '" + expression.text + "'");
 }
+
+}  // namespace dtessl::internal

@@ -1,8 +1,9 @@
-// Lazy relation/comprehension semantics.  This private fragment sits between
-// the typed frontend AST and the evaluator.  Membership stays predicate-based;
+#include "internal_ast.hpp"
+
+// Lazy relation/comprehension semantics. Membership stays predicate-based;
 // enumeration is invoked only by a collection consumer or relation algebra.
 
-using CollectionVisitor = std::function<bool(const Value&)>;
+namespace dtessl::internal {
 
 class RelationContextScope {
  public:
@@ -19,6 +20,15 @@ class RelationContextScope {
   Environment& environment_;
   std::string previous_;
 };
+
+// Normalizes exact integers to Rationals so mixed int/rational equijoins share
+// one index key while preserving exact `equal_values` semantics.
+Value relation_equality_key(const Value& value) {
+  if (value.kind() == Value::Kind::Int) {
+    return Value(Rational(value.as_exact_int(), ExactInt(1)));
+  }
+  return value;
+}
 
 bool relation_row_less(const ValueTuple& left, const ValueTuple& right) {
   for (std::size_t index = 0; index < left.fields.size(); ++index) {
@@ -80,21 +90,34 @@ bool relation_disjoint_from(const ValueRelation& left,
 }
 
 bool relation_is_functional(const ValueRelation& relation,
-                            bool inverse = false) {
+                            bool inverse) {
   std::size_t work = 0;
-  const std::size_t key = inverse ? 1U : 0U;
-  const std::size_t value = inverse ? 0U : 1U;
-  for (std::size_t left = 0; left < relation.rows.size(); ++left) {
-    for (std::size_t right = left + 1U; right < relation.rows.size(); ++right) {
+  if (!inverse) {
+    // Rows in ValueRelation are canonically sorted and deduplicated by
+    // (field[0], field[1]). Distinct field[1] values for the same field[0]
+    // therefore appear on adjacent rows.
+    for (std::size_t index = 1U; index < relation.rows.size(); ++index) {
       if (++work > relation_work_limit) {
         throw Error("relation property exceeds work budget");
       }
-      if (equal_values(relation.rows[left].fields[key],
-                       relation.rows[right].fields[key]) &&
-          !equal_values(relation.rows[left].fields[value],
-                        relation.rows[right].fields[value])) {
+      if (equal_values(relation.rows[index - 1U].fields[0],
+                       relation.rows[index].fields[0]) &&
+          !equal_values(relation.rows[index - 1U].fields[1],
+                        relation.rows[index].fields[1])) {
         return false;
       }
+    }
+    return true;
+  }
+  std::map<Value, Value, RelationValueKeyLess> seen;
+  for (const ValueTuple& row : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation property exceeds work budget");
+    }
+    const Value key = relation_equality_key(row.fields[1]);
+    const auto [it, inserted] = seen.emplace(key, row.fields[0]);
+    if (!inserted && !equal_values(it->second, row.fields[0])) {
+      return false;
     }
   }
   return true;
@@ -123,14 +146,24 @@ bool relation_is_antisymmetric(const ValueRelation& relation) {
 
 bool relation_is_transitive(const ValueRelation& relation) {
   std::size_t work = 0;
+  std::map<Value, std::vector<Value>, RelationValueKeyLess> outgoing;
+  for (const ValueTuple& row : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation transitivity exceeds work budget");
+    }
+    outgoing[row.fields[0]].push_back(row.fields[1]);
+  }
   for (const ValueTuple& left : relation.rows) {
-    for (const ValueTuple& right : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation transitivity exceeds work budget");
+    }
+    const auto targets = outgoing.find(left.fields[1]);
+    if (targets == outgoing.end()) continue;
+    for (const Value& next : targets->second) {
       if (++work > relation_work_limit) {
         throw Error("relation transitivity exceeds work budget");
       }
-      if (!equal_values(left.fields[1], right.fields[0])) continue;
-      if (!relation_contains_row(
-              relation, ValueTuple{{left.fields[0], right.fields[1]}})) {
+      if (!relation_contains_row(relation, ValueTuple{{left.fields[0], next}})) {
         return false;
       }
     }
@@ -138,30 +171,51 @@ bool relation_is_transitive(const ValueRelation& relation) {
   return true;
 }
 
-ValueRelation relation_transitive_closure(ValueRelation current) {
+ValueRelation relation_transitive_closure(ValueRelation base) {
   std::size_t work = 0;
-  for (;;) {
-    std::vector<ValueTuple> additions;
-    for (const ValueTuple& left : current.rows) {
-      for (const ValueTuple& right : current.rows) {
+  std::map<Value, std::vector<Value>, RelationValueKeyLess> adjacency;
+  for (const ValueTuple& row : base.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation closure exceeds work budget");
+    }
+    adjacency[row.fields[0]].push_back(row.fields[1]);
+  }
+  ValueRelation output{2U, {}};
+  std::vector<Value> frontier;
+  for (const auto& [source, direct_neighbors] : adjacency) {
+    std::set<Value, RelationValueKeyLess> reached;
+    frontier.clear();
+    for (const Value& neighbor : direct_neighbors) {
+      if (++work > relation_work_limit) {
+        throw Error("relation closure exceeds work budget");
+      }
+      if (reached.insert(neighbor).second) {
+        if (output.rows.size() + reached.size() > relation_row_limit) {
+          throw Error("relation closure exceeds row budget");
+        }
+        frontier.push_back(neighbor);
+      }
+    }
+    for (std::size_t cursor = 0; cursor < frontier.size(); ++cursor) {
+      const auto next_it = adjacency.find(frontier[cursor]);
+      if (next_it == adjacency.end()) continue;
+      for (const Value& candidate : next_it->second) {
         if (++work > relation_work_limit) {
           throw Error("relation closure exceeds work budget");
         }
-        if (!equal_values(left.fields[1], right.fields[0])) continue;
-        ValueTuple candidate{{left.fields[0], right.fields[1]}};
-        if (!relation_contains_row(current, candidate)) {
-          additions.push_back(std::move(candidate));
+        if (reached.insert(candidate).second) {
+          if (output.rows.size() + reached.size() > relation_row_limit) {
+            throw Error("relation closure exceeds row budget");
+          }
+          frontier.push_back(candidate);
         }
       }
     }
-    if (additions.empty()) return current;
-    current.rows.insert(current.rows.end(), additions.begin(), additions.end());
-    const Value normalized(std::move(current));
-    current = normalized.as_relation();
-    if (current.rows.size() > relation_row_limit) {
-      throw Error("relation closure exceeds row budget");
+    for (const Value& target : reached) {
+      output.rows.push_back(ValueTuple{{source, target}});
     }
   }
+  return Value(std::move(output)).as_relation();
 }
 
 bool relation_is_reflexive(const ValueRelation& relation,
@@ -179,43 +233,96 @@ bool relation_is_irreflexive(const ValueRelation& relation) {
 }
 
 bool relation_is_acyclic(const ValueRelation& relation) {
-  const ValueRelation closure = relation_transitive_closure(relation);
-  return relation_is_irreflexive(closure);
+  std::size_t work = 0;
+  std::map<Value, std::vector<Value>, RelationValueKeyLess> adjacency;
+  for (const ValueTuple& row : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation acyclicity exceeds work budget");
+    }
+    if (equal_values(row.fields[0], row.fields[1])) return false;
+    adjacency[row.fields[0]].push_back(row.fields[1]);
+  }
+  // 0 = unvisited, 1 = active on DFS stack, 2 = verified cycle-free.
+  std::map<Value, std::uint8_t, RelationValueKeyLess> color;
+  std::vector<std::pair<Value, std::size_t>> stack;
+  for (const auto& [start, neighbors] : adjacency) {
+    static_cast<void>(neighbors);
+    if (color[start] != 0U) continue;
+    color[start] = 1U;
+    stack.emplace_back(start, 0U);
+    while (!stack.empty()) {
+      auto& [node, edge_index] = stack.back();
+      const auto out_it = adjacency.find(node);
+      if (out_it == adjacency.end() || edge_index == out_it->second.size()) {
+        color[node] = 2U;
+        stack.pop_back();
+        continue;
+      }
+      if (++work > relation_work_limit) {
+        throw Error("relation acyclicity exceeds work budget");
+      }
+      const Value& next = out_it->second[edge_index++];
+      const std::uint8_t next_color = color[next];
+      if (next_color == 1U) return false;
+      if (next_color == 0U && adjacency.contains(next)) {
+        color[next] = 1U;
+        stack.emplace_back(next, 0U);
+      } else if (next_color == 0U) {
+        color[next] = 2U;
+      }
+    }
+  }
+  return true;
 }
 
 bool relation_covers_carrier(const ValueRelation& relation,
                              const std::vector<Value>& carrier,
                              std::size_t column) {
   std::size_t work = 0;
-  return std::all_of(carrier.begin(), carrier.end(), [&](const Value& item) {
-    return std::any_of(relation.rows.begin(), relation.rows.end(),
-                       [&](const ValueTuple& row) {
-                         if (++work > relation_work_limit) {
-                           throw Error("relation coverage exceeds work budget");
-                         }
-                         return equal_values(item, row.fields[column]);
-                       });
-  });
+  std::set<Value, RelationValueKeyLess> present;
+  for (const ValueTuple& row : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation coverage exceeds work budget");
+    }
+    present.insert(relation_equality_key(row.fields[column]));
+  }
+  for (const Value& item : carrier) {
+    if (++work > relation_work_limit) {
+      throw Error("relation coverage exceeds work budget");
+    }
+    if (!present.contains(relation_equality_key(item))) return false;
+  }
+  return true;
 }
 
 bool relation_is_between_carriers(const ValueRelation& relation,
                                   const std::vector<Value>& domain,
                                   const std::vector<Value>& codomain) {
   std::size_t work = 0;
-  const auto contains = [&](const std::vector<Value>& carrier,
-                            const Value& item) {
-    return std::any_of(carrier.begin(), carrier.end(), [&](const Value& value) {
-      if (++work > relation_work_limit) {
-        throw Error("relation carrier check exceeds work budget");
-      }
-      return equal_values(value, item);
-    });
-  };
-  return std::all_of(relation.rows.begin(), relation.rows.end(),
-                     [&](const ValueTuple& row) {
-                       return contains(domain, row.fields[0]) &&
-                              contains(codomain, row.fields[1]);
-                     });
+  std::set<Value, RelationValueKeyLess> domain_set;
+  std::set<Value, RelationValueKeyLess> codomain_set;
+  for (const Value& item : domain) {
+    if (++work > relation_work_limit) {
+      throw Error("relation carrier check exceeds work budget");
+    }
+    domain_set.insert(relation_equality_key(item));
+  }
+  for (const Value& item : codomain) {
+    if (++work > relation_work_limit) {
+      throw Error("relation carrier check exceeds work budget");
+    }
+    codomain_set.insert(relation_equality_key(item));
+  }
+  for (const ValueTuple& row : relation.rows) {
+    if (++work > relation_work_limit) {
+      throw Error("relation carrier check exceeds work budget");
+    }
+    if (!domain_set.contains(relation_equality_key(row.fields[0])) ||
+        !codomain_set.contains(relation_equality_key(row.fields[1]))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool relation_is_total_order(const ValueRelation& relation,
@@ -398,8 +505,37 @@ bool visit_comprehension(const ExprPtr& expression, Environment& environment,
 Value materialize_relation(const RelationDeclaration& declaration,
                            Environment& environment) {
   RelationContextScope context_scope(environment, declaration);
+  std::vector<std::optional<Value>> cache_key;
+  const bool use_cache = declaration.cacheable && declaration.memo != nullptr;
+  if (use_cache) {
+    Environment state_only{environment.state, nullptr, {}, environment.round,
+                           nullptr, environment.lexical_context};
+    cache_key.reserve(declaration.state_dependencies.size());
+    for (const std::string& dep : declaration.state_dependencies) {
+      try {
+        cache_key.emplace_back(resolve_name(dep, state_only));
+      } catch (const Error&) {
+        cache_key.emplace_back(std::nullopt);
+      }
+    }
+    std::lock_guard<std::mutex> lock(declaration.memo->mutex);
+    const auto found = declaration.memo->entries.find(cache_key);
+    if (found != declaration.memo->entries.end()) {
+      return found->second;
+    }
+  }
+  const auto remember = [&](Value computed) -> Value {
+    if (use_cache) {
+      std::lock_guard<std::mutex> lock(declaration.memo->mutex);
+      if (declaration.memo->entries.size() >= RelationPlanMemo::max_entries) {
+        declaration.memo->entries.clear();
+      }
+      declaration.memo->entries.emplace(std::move(cache_key), computed);
+    }
+    return computed;
+  };
   if (declaration.derived_expression) {
-    return evaluate(declaration.derived_expression, environment);
+    return remember(evaluate(declaration.derived_expression, environment));
   }
   if (!declaration.enumerable) {
     throw Error("relation '" + declaration.name +
@@ -462,7 +598,7 @@ Value materialize_relation(const RelationDeclaration& declaration,
         }
         return false;
       }, work);
-  return Value(std::move(output));
+  return remember(Value(std::move(output)));
 }
 
 bool visit_collection_expression(const ExprPtr& expression,
@@ -510,3 +646,5 @@ bool visit_collection_expression(const ExprPtr& expression,
   }
   return false;
 }
+
+}  // namespace dtessl::internal

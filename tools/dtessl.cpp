@@ -498,6 +498,19 @@ void print_runtime_snapshot(const dtessl::TraceSnapshot& snapshot,
       }
     }
   }
+  if (snapshot.closed && snapshot.mode != dtessl::TraceCaptureMode::Projected &&
+      !snapshot.rounds.empty()) {
+    std::cout << "  reduced-slice independent="
+              << (snapshot.independent_slice_replayable ? "yes" : "no")
+              << " rounds="
+              << (snapshot.reduced_trace_artifact
+                      ? snapshot.reduced_trace_artifact->rounds.size()
+                      : 0U);
+    if (!snapshot.slice_replay_detail.empty()) {
+      std::cout << " (" << snapshot.slice_replay_detail << ')';
+    }
+    std::cout << '\n';
+  }
 }
 
 dtessl::SourcePosition position_at(std::string_view source, std::size_t offset) {
@@ -588,7 +601,7 @@ void repl_help() {
       << "  :runtime                 inspect the live procedure RuntimeContext\n"
       << "  :capture [NAME]          close the live runtime into replay artifacts\n"
       << "  :replay-procedures [P]   replay live artifacts and re-derive decisions\n"
-      << "  :replay-artifact TRACE [live] replay the generic typed trace artifact\n"
+      << "  :replay-artifact TRACE [live] [reduced] replay the generic or reduced trace artifact\n"
       << "  :claims NAME             evaluate a declared source trace\n"
       << "  :claims-live NAME [close] evaluate a legacy Engine capture\n"
       << "  :reset                   rebuild legacy and procedure runtimes\n"
@@ -822,25 +835,44 @@ int repl(std::optional<std::string> initial_path) {
         std::cout << "procedure replay ok\n";
         print_runtime_snapshot(replayed, "replay");
       } else if (command == ":replay-artifact") {
-        if (words.size() < 2 || words.size() > 3 ||
-            (words.size() == 3 && words[2] != "live")) {
-          throw dtessl::Error("usage: :replay-artifact TRACE [live]");
+        bool live_source = false;
+        bool reduced_mode = false;
+        for (std::size_t idx = 2; idx < words.size(); ++idx) {
+          if (words[idx] == "live" && !live_source) live_source = true;
+          else if (words[idx] == "reduced" && !reduced_mode) reduced_mode = true;
+          else {
+            throw dtessl::Error(
+                "usage: :replay-artifact TRACE [live] [reduced]");
+          }
+        }
+        if (words.size() < 2) {
+          throw dtessl::Error("usage: :replay-artifact TRACE [live] [reduced]");
         }
         const dtessl::Program program = dtessl::parse(document.source());
         dtessl::TraceSnapshot source;
-        if (words.size() == 3) {
+        if (live_source) {
           if (!engine) throw dtessl::Error("no free Engine runtime is active");
           source = engine->captured_trace(words[1], true);
         } else {
           source = dtessl::run_named_trace(program, words[1]);
         }
-        if (!source.trace_artifact) {
-          throw dtessl::Error("trace '" + words[1] +
-                              "' has no closed generic TraceArtifact");
+        const std::optional<dtessl::TraceArtifact>& selected_artifact =
+            reduced_mode ? source.reduced_trace_artifact : source.trace_artifact;
+        if (!selected_artifact) {
+          throw dtessl::Error(
+              reduced_mode
+                  ? "trace '" + words[1] +
+                        "' has no independently replayable reduced slice" +
+                        (source.slice_replay_detail.empty()
+                             ? ""
+                             : " (" + source.slice_replay_detail + ")")
+                  : "trace '" + words[1] +
+                        "' has no closed generic TraceArtifact");
         }
         const dtessl::TraceSnapshot replayed =
-            dtessl::replay_trace_artifact(program, *source.trace_artifact);
-        std::cout << "trace artifact replay ok source=" << words[1] << '\n';
+            dtessl::replay_trace_artifact(program, *selected_artifact);
+        std::cout << "trace artifact replay ok source=" << words[1]
+                  << (reduced_mode ? " mode=reduced" : "") << '\n';
         print_runtime_snapshot(replayed, "artifact-replay");
       } else if (command == ":traces") {
         const dtessl::Program program = dtessl::parse(document.source());
@@ -919,7 +951,7 @@ void usage(std::ostream& out) {
       << "  dtessl features <program.dtessl>\n"
       << "  dtessl plans <program.dtessl>\n"
       << "  dtessl bench <program.dtessl> <Transition> [iterations]\n"
-      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings]\n"
+      << "  dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] [--max-batch=N]\n"
       << "  dtessl descriptor-check <model.semantic>\n"
       << "  dtessl descriptor-generate <model.semantic>\n"
       << "  dtessl descriptor-source-map <model.semantic>\n"
@@ -1136,15 +1168,53 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (command == "verify-claim") {
-      if (argc < 4 || argc > 6) {
+      if (argc < 4) {
         throw dtessl::Error(
-            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings]");
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N]");
       }
       dtessl::SolverLimits limits;
-      const auto parse_limit = [&](int argument, std::size_t& target,
-                                   std::string_view description) {
-        if (argc <= argument) return;
+      std::vector<std::string_view> positional;
+      for (int argument = 4; argument < argc; ++argument) {
         const std::string_view text = argv[argument];
+        if (text.starts_with("--profile=")) {
+          const std::string_view value = text.substr(10U);
+          if (value == "single-transition" || value == "singleton") {
+            limits.profile = dtessl::SolverExplorationProfile::SingleTransition;
+          } else if (value == "open-event") {
+            limits.profile = dtessl::SolverExplorationProfile::OpenEvent;
+          } else if (value == "atomic-transition-bag" ||
+                     value == "atomic-bag") {
+            limits.profile =
+                dtessl::SolverExplorationProfile::AtomicTransitionBag;
+          } else if (value == "atomic-event-bag") {
+            limits.profile = dtessl::SolverExplorationProfile::AtomicEventBag;
+          } else {
+            throw dtessl::Error("unknown Solver profile '" +
+                                std::string(value) + "'");
+          }
+          continue;
+        }
+        if (text.starts_with("--max-batch=")) {
+          const std::string_view value = text.substr(12U);
+          const auto parsed = std::from_chars(
+              value.data(), value.data() + value.size(), limits.max_batch_size);
+          if (parsed.ec != std::errc{} ||
+              parsed.ptr != value.data() + value.size() ||
+              limits.max_batch_size == 0U) {
+            throw dtessl::Error("max-batch must be a positive integer");
+          }
+          continue;
+        }
+        positional.push_back(text);
+      }
+      if (positional.size() > 2U) {
+        throw dtessl::Error(
+            "usage: dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] [--profile=...] [--max-batch=N]");
+      }
+      const auto parse_limit = [&](std::size_t index, std::size_t& target,
+                                   std::string_view description) {
+        if (positional.size() <= index) return;
+        const std::string_view text = positional[index];
         const auto parsed =
             std::from_chars(text.data(), text.data() + text.size(), target);
         if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
@@ -1152,8 +1222,8 @@ int main(int argc, char** argv) {
           throw dtessl::Error(std::string(description) + " must be a positive integer");
         }
       };
-      parse_limit(4, limits.max_depth, "max-depth");
-      parse_limit(5, limits.max_embeddings, "max-embeddings");
+      parse_limit(0U, limits.max_depth, "max-depth");
+      parse_limit(1U, limits.max_embeddings, "max-embeddings");
       const dtessl::ClaimSolveResult verified =
           dtessl::Solver(program).verify_claim(argv[3], limits);
       std::cout << dtessl::claim_solve_status_name(verified.status)
@@ -1163,12 +1233,23 @@ int main(int argc, char** argv) {
                 << " snapshots=" << verified.executable_embedding_snapshots
                 << " monitors=" << verified.claim_monitor_states
                 << " edges=" << verified.explored_edges
-                << " depth=" << verified.max_depth_reached << '\n'
+                << " depth=" << verified.max_depth_reached
+                << " profile="
+                << dtessl::solver_exploration_profile_name(verified.profile)
+                << " max-batch=" << verified.effective_max_batch_size << '\n'
                 << verified.detail << '\n';
       for (const dtessl::CounterexampleFrame& frame : verified.counterexample) {
         std::cout << "counterexample depth=" << frame.depth
                   << " embedding=" << frame.embedding_digest;
         if (!frame.transition.empty()) std::cout << " via=" << frame.transition;
+        if (!frame.inputs.empty()) {
+          std::cout << " inputs=[";
+          for (std::size_t index = 0; index < frame.inputs.size(); ++index) {
+            if (index != 0U) std::cout << " | ";
+            std::cout << occurrence_input_text(frame.inputs[index]);
+          }
+          std::cout << ']';
+        }
         std::cout << '\n';
       }
       return verified.status == dtessl::ClaimSolveStatus::Counterexample ? 3 : 0;

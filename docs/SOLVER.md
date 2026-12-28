@@ -14,18 +14,22 @@ The implementation follows the same stability boundary:
 
 | File | Ownership | Expected change rate |
 | --- | --- | --- |
-| `frontend.cpp` | source AST, lexer, parser, typing/lowering orchestration | high |
+| `internal_ast.hpp` | private typed AST and internal semantic boundaries | medium |
+| `frontend.cpp` | lexer, parser, typing/lowering orchestration | high |
 | `semantics.cpp` | typed relations plus Property truth/failure disposition | low |
-| `runtime.cpp` | Engine, procedure and replay orchestration | medium |
+| `relation_semantics.cpp` | lazy comprehensions, indexed algebra/closure and plan cache | low |
+| `runtime.cpp` | Engine, procedure, replay and reduced-slice verification | medium |
+| `capture_semantics.cpp` | occurrence/causal/temporal capture selection | low |
 | `trace_semantics.cpp` | finite trace-position and temporal interpretation | low |
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
 | `solver.cpp` | EmbeddingExpand × ClaimMonitor Product exploration | low |
 | `backend.cpp` | feature discovery and projection negotiation | low |
 
-The private typed AST is still shared by one translation unit, so these are
-textual implementation fragments rather than independently compiled public
-modules. The split is nevertheless semantic: parser changes must lower into
-the stable operations instead of adding alternate evaluator paths.
+All semantic files compile as independent C++20 translation units against
+`src/internal_ast.hpp`, keeping `Program::Impl` and the parser AST private
+without textual unity inclusion. The semantic rule remains unchanged: parser
+changes must lower into the stable operations instead of adding alternate
+evaluator paths.
 
 Predicate evaluation has one typed route. Surface equality/order/membership
 operators (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `~`) lower to the
@@ -58,12 +62,14 @@ longer compiled by constructing a synthetic Claim declaration.
 - The explored verification node is `(Embedding, ClaimMonitorState)`.
   EmbeddingExpand remains the base graph; history-sensitive monitor state is not
   smuggled into the source `state` declaration or Embedding digest.
-- One `verify_claim` call owns one on-demand Product graph and one base
-  EmbeddingStore. Exactly one executable Engine snapshot is retained per unique
-  base Embedding. Product nodes contain only the Embedding index, monitor state,
-  active obligations and witness edge; different monitor histories therefore
-  do not copy the Engine. Separate `verify_claim` calls do not yet share a
-  cross-claim cache.
+- One `Solver` instance caches base `EmbeddingStore` graphs, executable
+  `Engine` snapshots (one snapshot per unique base `Embedding`), and expanded
+  outgoing round transitions keyed by target entry and exploration profile.
+  Multiple `verify_claim` calls on the same `Solver` reuse the base graph
+  without re-running transition admission or relation plans, while keeping
+  history-sensitive `ClaimMonitorState` and `Product` nodes isolated per Claim.
+  Temporary multiset index buffers and cycle-detection color arrays allocate
+  from `ScratchPool` and reset at phase boundaries.
 - `RawKeyMap` maps recursive semantic control/value paths to offsets in the
   lowered raw embedding vector. It is representation metadata, not identity.
 - `EmbeddingStore` canonically encodes and content-deduplicates nodes by exact
@@ -169,12 +175,29 @@ The Solver proposes logical decisions only. Runtime procedure persistence,
 capture/replay and ActionPlan production remain in the language runtime;
 physical effects, authority and receipts remain with the host.
 
-## Executable exploration scope (v0.4.9 clarification)
+## Executable exploration profiles
 
-`verify_claim` expands one explicitly named `TransitionInput` per edge through
-`Engine::step_transition`. It enumerates supported finite parameter domains.
-This does not explore open Event dispatch competition among multiple transition
-families sharing an event, nor arbitrary simultaneous input batches. A verified
-result is relative to this generated input alphabet, the declared model and the
-reported exploration bounds; it is not a claim about every runtime input mode.
-The v0.4.9 admission fixes do not expand this checker alphabet.
+`SolverLimits` and `dtessl verify-claim` declare an explicit
+`SolverExplorationProfile` so every `verified`, `bounded-verified` or
+`counterexample` result carries its exact input alphabet and concurrency scope:
+
+- `single-transition` (default): expands one explicitly named
+  `TransitionInput` per edge over supported finite parameter domains.
+- `open-event`: dispatches one open `Event` per edge across all transition
+  families sharing that event name (plus procedure-local anonymous edges when
+  verifying a procedure). Unannotated multi-family competition or tied
+  `optimized_score` values stop expansion as `inconclusive` rather than
+  silently passing.
+- `atomic-transition-bag`: explores simultaneous atomic round multisets of size
+  `1..max_batch_size` (default `2`) over guard-enabled `TransitionInput`s
+  against one immutable before-snapshot, rejecting conflicting writes or
+  post-merge domain/invariant failures through the production round reducer
+  and exposing concurrent read/write hazards or joint-invariant transitions.
+- `atomic-event-bag`: explores simultaneous atomic round multisets of size
+  `1..max_batch_size` over open `Event`s.
+
+When candidate multiset combinations at an Embedding exceed
+`max_round_candidates`, a counterexample-free search returns `bounded-verified`,
+never `verified`. Every counterexample frame records the full round
+`OccurrenceInput` batch and can be independently replayed and checked against
+the production `Engine` via `replay_counterexample`.

@@ -1,14 +1,18 @@
-# DTESSL v0.4.9
-
-本补丁修复 relation select 的临时平局误判、并发合并后的静态域校验，以及
-GCC 下时序表达式的参数求值顺序问题。Checker 仍只枚举显式命名单 Transition
-输入，不覆盖任意 Event 竞争分派或 batch；chosen-route 捕获闭包也不等于可删除
-其他输入的独立重放证明。详见 [Solver 范围](docs/SOLVER.md) 和
-[捕获保证](docs/LANGUAGE_DESIGN.md)。
+# DTESSL
 
 **中文** | [English](README.en.md)
 
 ![DTESSL 技术概览：关系代数、类型与语法、搜索与选择、并发执行、模型检查及外部接入与重放](docs/images/dtessl-overview-zh.png)
+
+**DTESSL**（Discrete-Time Event System Simulation Language，戴特赛尔）是一个独立的、
+确定性的离散时间事件系统建模、仿真与有界验证语言。当前参考实现是无第三方依赖的
+C++20 库与命令行工具（当前版本 `v0.4.10`）。
+
+DTESSL 将递归有类型状态空间、一等有限关系代数、同快照并发因果轮次（`round`）、
+时序性质乘积搜索（`EmbeddingExpand × ClaimMonitor`）、基于 occurrence 的因果捕获重放
+以及纯描述性的外部动作计划（`ActionPlan`）统一在同一确定性语义核心之下。引擎只计算
+逻辑状态变化与出站调用提案，不持有环境时钟、文件系统、网络或宿主权限；物理副作用由
+宿主应用执行，并以后续有类型输入返回模型。
 
 Licensed under [GNU AGPL version 3 only](LICENSE) (`AGPL-3.0-only`).
 Copyright (c) 2026 Ziang-Chen.
@@ -18,10 +22,6 @@ LICENSE file; see [licensing scope and historical grant](LICENSING.md).
 
 允许商用；分发受许可覆盖的作品，以及通过网络提供修改后的版本时，
 须遵守许可证规定的相应源码提供义务。第三方作品保留其各自许可。
-
-DTESSL（Discrete-Time Event System Simulation Language，戴特赛尔）是一个独立的、
-确定性的离散时间事件系统建模语言。当前参考实现
-是无第三方依赖的 C++20 库与命令行工具。
 
 版本采用 `v里程碑.大特性.小特性`，不是 SemVer。完整设计、版本路线和当前证据分别见：
 
@@ -114,8 +114,10 @@ DTESSL 的解释性模型为：
 ```
 
 $`q`$ 是监视器状态，$`L`$ 是由当前逻辑步骤得到的观测；监视器状态不混入用户的 StateSchema。
-Solver 按需探索可达乘积节点，寻找有限前缀、死锁或 lasso 反例。
-无法编译的片段或耗尽的搜索预算不能当作证明成功，应保留 `inconclusive`。
+Solver 按显式声明的探索轮廓（`single-transition`、`open-event`、`atomic-transition-bag`、
+`atomic-event-bag`）按需展开可达乘积节点，支持同快照并发批次探索与跨 Claim 底图共享，
+寻找有限前缀、死锁或 lasso 反例，并产出可经正式 `Engine` 直接重放的整轮 `OccurrenceInput` 反例。
+无法编译的片段或耗尽的搜索预算不能当作证明成功，应保留 `inconclusive` 或 `bounded-verified`。
 
 闭合有限 trace $`\pi=E_0\ldots E_n`$ 上的基本时序读法是：
 
@@ -141,8 +143,11 @@ $`\mathrm{Pred}`$ 为显式因果前驱，则基础因果闭包可写为最小�
 
 带 `eventually` 的捕获还保留从 anchor 到首个 witness 的时间区间。
 procedure 是可选分组，不自动把同一实例的无关 occurrence 全部纳入。
-可见闭包与重放输入不同：`TraceArtifact` 保存从初始状态到最后选中轮的 typed input 前缀，
-再由同一核心重算 path、Embedding、因果边及 ActionPlan。`capture projected` 不可重放。
+可见闭包与重放输入分开记录：`TraceArtifact` 保存从初始状态到最后选中轮的 typed input 前缀
+以保证完整重放，同时核心会在全新运行时上对“仅保留因果闭合 occurrence 的精简切片”做独立重放
+校验——仅当删去未捕获输入不改变任何已选路径、读写估值、优化分数与 ActionPlan 时才产出
+`reduced_trace_artifact`（`independent_slice_replayable=true`），否则显式记录反事实路径干扰。
+`capture projected` 不可重放。
 
 ### 6. 逻辑变化与物理副作用分离
 
@@ -827,6 +832,7 @@ build/dtessl features examples/scheduler.dtessl
 build/dtessl plans examples/relations.dtessl
 build/dtessl bench examples/encoding/stage1_dense_state/ring_32.dtessl Advance 10000
 build/dtessl verify-claim examples/claims/safety_counterexample.dtessl NoFailure
+build/dtessl verify-claim examples/claims/concurrent_swap_hazard.dtessl NoSwap --profile=atomic-transition-bag
 build/dtessl claims examples/temporal_trace.dtessl History
 build/dtessl verify-claim examples/temporal_procedure.dtessl StartedSinceDone
 build/dtessl highlight examples/scheduler.dtessl

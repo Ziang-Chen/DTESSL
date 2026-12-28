@@ -1,7 +1,10 @@
-// Occurrence-owned capture semantics. This file is included once by
-// runtime.cpp after the private typed AST is available. State, transition and
-// procedure filters are seed relations; procedure membership is never an
-// ownership boundary for closure.
+#include "internal_ast.hpp"
+
+// Occurrence-owned capture semantics. State, transition and procedure filters
+// are seed relations; procedure membership is never an ownership boundary for
+// closure.
+
+namespace dtessl::internal {
 
 bool capture_path_matches(const StepResult& selected,
                           std::string_view seed) {
@@ -49,13 +52,6 @@ bool capture_temporal_target_matches(const CaptureTemporalRule& rule,
   const auto active = step.active_states.find(rule.context);
   return active != step.active_states.end() && active->second == rule.target;
 }
-
-struct CaptureSelection {
-  std::set<std::string, std::less<>> occurrences;
-  std::set<std::string, std::less<>> procedures;
-  std::set<std::uint64_t> rounds;
-  std::vector<CaptureInterval> intervals;
-};
 
 CaptureSelection select_capture_occurrences(
     const TraceSnapshot& seeds,
@@ -147,3 +143,5 @@ bool capture_qualified_field_selected(
                        return field.starts_with(procedure + ".");
                      });
 }
+
+}  // namespace dtessl::internal

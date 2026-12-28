@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   patch_admission_regressions();
-  require(dtessl::version == "0.4.9", "compiled version must be v0.4.9");
+  require(dtessl::version == "0.4.10", "compiled version must be v0.4.10");
   constexpr std::string_view language_source =
       "// model\nstate Model initial:\n  value: int = 1\n";
   const dtessl::LanguageAnalysis language_analysis =
@@ -3017,5 +3017,330 @@ trace Invalid:
   }
   require(seedless_temporal_rejected,
           "eventually capture without an anchor seed was accepted");
+
+  // v0.4.10 regressions: concurrent atomic-bag / open-event Solver profiles,
+  // counterexample replay, cross-Claim base graph sharing, reduced-slice
+  // capture counterfactual checks, and indexed relation closure/acyclicity/join
+  // plus state-dependency RelationPlan caching across both encodings.
+  for (const auto encoding : {dtessl::SolverEncoding::ReferenceStrings,
+                              dtessl::SolverEncoding::DenseIds}) {
+    constexpr std::string_view swap_hazard_source = R"DTESSL(
+state RegisterPair @ pair initial:
+  x: bool = false
+  y: bool = true
+
+transition CopyY():
+  case copy (RegisterPair @ pair) -> (RegisterPair @ pair):
+    set @ pair:
+      x = before.y
+
+transition CopyX():
+  case copy (RegisterPair @ pair) -> (RegisterPair @ pair):
+    set @ pair:
+      y = before.x
+
+procedure PairRun @ pair:
+  initial (RegisterPair @ pair)
+
+Claim NoSwap @ procedure PairRun:
+  always(not (x and not y))
+
+Claim EventuallyEqual @ procedure PairRun:
+  eventually(x = y)
+)DTESSL";
+    const dtessl::Program swap_program = dtessl::parse(swap_hazard_source);
+    dtessl::Solver swap_solver(swap_program, encoding);
+    const dtessl::ClaimSolveResult singleton_swap =
+        swap_solver.verify_claim("NoSwap");
+    require(singleton_swap.status == dtessl::ClaimSolveStatus::Verified &&
+                singleton_swap.explored_embeddings == 3U &&
+                singleton_swap.profile ==
+                    dtessl::SolverExplorationProfile::SingleTransition &&
+                singleton_swap.effective_max_batch_size == 1U,
+            "single-transition profile changed sequential NoSwap closure");
+    const dtessl::ClaimSolveResult shared_cache_claim =
+        swap_solver.verify_claim("EventuallyEqual");
+    require(shared_cache_claim.cached_embedding_hits > 0U &&
+                swap_solver.cached_base_embeddings() == 3U,
+            "Solver did not share expanded base Embeddings across Claims");
+
+    dtessl::SolverLimits bag_limits;
+    bag_limits.profile = dtessl::SolverExplorationProfile::AtomicTransitionBag;
+    bag_limits.max_batch_size = 2U;
+    const dtessl::ClaimSolveResult bag_swap =
+        swap_solver.verify_claim("NoSwap", bag_limits);
+    require(bag_swap.status == dtessl::ClaimSolveStatus::Counterexample &&
+                bag_swap.effective_max_batch_size == 2U &&
+                bag_swap.counterexample.size() == 2U &&
+                bag_swap.counterexample.back().inputs.size() == 2U,
+            "atomic-transition-bag Solver missed concurrent CopyX|CopyY hazard");
+    const dtessl::TraceResult replayed_bag =
+        dtessl::replay_counterexample(swap_program, bag_swap, encoding);
+    require(replayed_bag.rounds.size() == 1U &&
+                replayed_bag.final_state.at("x").as_bool() &&
+                !replayed_bag.final_state.at("y").as_bool(),
+            "replay_counterexample failed to reproduce concurrent batch hazard");
+
+    // Joint invariant satisfied only when two transitions commit in one round.
+    constexpr std::string_view joint_invariant_source = R"DTESSL(
+state Coupled @ sys initial:
+  x: int = 0
+  y: int = 0
+  invariant:
+    x = y
+
+transition SetX():
+  case go (Coupled @ sys) -> (Coupled @ sys):
+    where:
+      x = 0
+    set @ sys:
+      x = 1
+
+transition SetY():
+  case go (Coupled @ sys) -> (Coupled @ sys):
+    where:
+      y = 0
+    set @ sys:
+      y = 1
+
+Claim StaysZero @ state Coupled:
+  always(x = 0)
+
+procedure CoupledRun @ sys:
+  initial (Coupled @ sys)
+
+Claim NeverReachesOne @ procedure CoupledRun:
+  always(x = 0)
+)DTESSL";
+    const dtessl::Program joint_program = dtessl::parse(joint_invariant_source);
+    dtessl::Solver joint_solver(joint_program, encoding);
+    require(joint_solver.verify_claim("NeverReachesOne").status ==
+                dtessl::ClaimSolveStatus::Verified,
+            "singleton exploration should reject individual invariant-breaking steps");
+    const dtessl::ClaimSolveResult joint_bag =
+        joint_solver.verify_claim("NeverReachesOne", bag_limits);
+    require(joint_bag.status == dtessl::ClaimSolveStatus::Counterexample &&
+                dtessl::replay_counterexample(joint_program, joint_bag, encoding)
+                        .final_state.at("x")
+                        .as_int() == 1,
+            "atomic-bag exploration missed joint-invariant multi-write round");
+
+    // Open Event dispatch competition: unannotated ambiguity -> Inconclusive;
+    // explicit optimizer -> Verified / replayable under OpenEvent & AtomicEventBag.
+    constexpr std::string_view open_event_ambiguous = R"DTESSL(
+state S @ sys initial:
+  v: int = 0
+
+transition Left @ Tick():
+  case a (S @ sys) -> (S @ sys):
+    where:
+      v = 0
+    set @ sys:
+      v = 1
+
+transition Right @ Tick():
+  case b (S @ sys) -> (S @ sys):
+    where:
+      v = 0
+    set @ sys:
+      v = 2
+
+Claim Safe @ trace T:
+  always(v <= 2)
+
+trace T:
+  capture closed:
+    state(S @ sys)
+)DTESSL";
+    const dtessl::Program ambig_program = dtessl::parse(open_event_ambiguous);
+    dtessl::SolverLimits open_limits;
+    open_limits.profile = dtessl::SolverExplorationProfile::OpenEvent;
+    const dtessl::ClaimSolveResult open_ambig =
+        dtessl::Solver(ambig_program, encoding).verify_claim("Safe", open_limits);
+    require(open_ambig.status == dtessl::ClaimSolveStatus::Inconclusive &&
+                open_ambig.detail.find("enables multiple transitions") !=
+                    std::string::npos,
+            "open-event profile failed to detect unannotated Event competition");
+
+    constexpr std::string_view open_event_optimized = R"DTESSL(
+state S @ sys initial:
+  v: int = 0
+
+transition Low @ Tick() @ sys [optimized_score = sys.v]:
+  case a (S @ sys) -> (S @ sys):
+    where:
+      v = 0
+    set @ sys:
+      v = 2
+
+transition High @ Tick() @ sys [optimized_score = sys.v]:
+  case b (S @ sys) -> (S @ sys):
+    where:
+      v = 0
+    set @ sys:
+      v = 9
+
+trace T:
+  capture closed:
+    state(S @ sys)
+
+Claim PicksHigh @ trace T:
+  always(v = 0 or v = 9)
+)DTESSL";
+    const dtessl::Program opt_event_program =
+        dtessl::parse(open_event_optimized);
+    require(dtessl::Solver(opt_event_program, encoding)
+                    .verify_claim("PicksHigh", open_limits)
+                    .status == dtessl::ClaimSolveStatus::Verified,
+            "open-event profile did not honor cross-transition optimized_score");
+
+    // Capture reduced-slice verification: positive independent slice vs
+    // counterfactual route-interference rejection.
+    constexpr std::string_view slice_capture_source = R"DTESSL(
+state Main @ main initial:
+  picked: int = 0
+
+state Gate @ gate initial:
+  flag: int = 0
+
+state Side @ side initial:
+  noise: int = 0
+
+transition TouchNoise():
+  case go (Side @ side) -> (Side @ side):
+    set @ side:
+      noise = before.side.noise + 1
+
+transition DisablePreferred():
+  case go (Gate @ gate) -> (Gate @ gate):
+    set @ gate:
+      flag = 1
+
+transition Choose @ main [optimized_score = main.picked]():
+  case preferred (Main @ main, Gate @ gate) -> (Main @ main, Gate @ gate):
+    where:
+      before.gate.flag = 0
+    set @ main:
+      picked = 10
+  case fallback (Main @ main) -> (Main @ main):
+    set @ main:
+      picked = 5
+
+trace SliceOnlyChoose:
+  capture closed:
+    transition(Choose)
+)DTESSL";
+    const dtessl::Program slice_program = dtessl::parse(slice_capture_source);
+    {
+      dtessl::Engine clean_slice_engine(slice_program, encoding);
+      static_cast<void>(clean_slice_engine.step_transition({"TouchNoise", {}}));
+      static_cast<void>(clean_slice_engine.step_transition({"Choose", {}}));
+      const dtessl::TraceSnapshot clean_snap =
+          clean_slice_engine.captured_trace("SliceOnlyChoose", true);
+      require(clean_snap.replayable && clean_snap.independent_slice_replayable &&
+                  clean_snap.trace_artifact.has_value() &&
+                  clean_snap.trace_artifact->rounds.size() == 2U &&
+                  clean_snap.reduced_trace_artifact.has_value() &&
+                  clean_snap.reduced_trace_artifact->rounds.size() == 1U &&
+                  dtessl::replay_trace_artifact(
+                      slice_program, *clean_snap.reduced_trace_artifact)
+                          .rounds.front()
+                          .transitions.front()
+                          .transition == "Choose.preferred",
+              "independent reduced capture slice did not omit unrelated round");
+    }
+    {
+      dtessl::Engine interfered_engine(slice_program, encoding);
+      static_cast<void>(
+          interfered_engine.step_transition({"DisablePreferred", {}}));
+      static_cast<void>(interfered_engine.step_transition({"Choose", {}}));
+      const dtessl::TraceSnapshot interfered_snap =
+          interfered_engine.captured_trace("SliceOnlyChoose", true);
+      require(interfered_snap.replayable &&
+                  !interfered_snap.independent_slice_replayable &&
+                  !interfered_snap.reduced_trace_artifact.has_value() &&
+                  interfered_snap.slice_replay_detail.find("Choose.fallback") !=
+                      std::string::npos &&
+                  interfered_snap.slice_replay_detail.find("Choose.preferred") !=
+                      std::string::npos,
+              "reduced capture slice failed to detect counterfactual route change");
+    }
+
+    // Indexed relation closure (40/64/90-node chains), linear DFS acyclicity on
+    // a 200-node DAG (>4096 transitive pairs), mixed int/rational equijoin, and
+    // derived RelationPlan dependency cache parity.
+    constexpr std::string_view indexed_relation_source = R"DTESSL(
+state RelBench initial:
+  edges: relation <int, int> = relation{}
+  left_rats: relation <rational, string> = relation{<2/1, "two">, <3/1, "three">}
+  right_rats: relation <rational, string> = relation{<4/2, "dup-two">, <5/2, "half">}
+  tick: int = 0
+  reach_count: int = 0
+  dag_ok: bool = false
+  matched_count: int = 0
+
+relation Reachable: relation <int, int> = closure(edges)
+
+transition LoadEdges @ Load(next_edges: relation <int, int>):
+  from RelBench
+  to RelBench:
+    edges = next_edges
+    reach_count = count(closure(next_edges))
+    dag_ok = acyclic(next_edges)
+    matched_count = count(join(before.left_rats, 0, before.right_rats, 0))
+
+transition CheckAcyclicOnly @ CheckDag(next_edges: relation <int, int>):
+  from RelBench
+  to RelBench:
+    edges = next_edges
+    dag_ok = acyclic(next_edges)
+
+transition BumpUnrelated @ Bump():
+  from RelBench
+  to RelBench:
+    tick = before.tick + 1
+    reach_count = count(Reachable)
+)DTESSL";
+    const dtessl::Program indexed_rel_program =
+        dtessl::parse(indexed_relation_source);
+    for (const std::int64_t nodes : {40, 64, 90}) {
+      dtessl::ValueRelation chain{2U, {}};
+      for (std::int64_t idx = 0; idx + 1 < nodes; ++idx) {
+        chain.rows.push_back(
+            dtessl::ValueTuple{{dtessl::Value(idx), dtessl::Value(idx + 1)}});
+      }
+      dtessl::Engine bench_engine(indexed_rel_program, encoding);
+      const dtessl::StepResult loaded = bench_engine.step(
+          {"Load", {{"next_edges", dtessl::Value(std::move(chain))}}});
+      const std::int64_t expected_pairs = nodes * (nodes - 1) / 2;
+      require(loaded.state.at("reach_count").as_int() == expected_pairs &&
+                  loaded.state.at("dag_ok").as_bool() &&
+                  loaded.state.at("matched_count").as_int() == 1,
+              "frontier closure or mixed int/rational equijoin returned wrong result");
+      const dtessl::StepResult first_derived = bench_engine.step({"Bump", {}});
+      const dtessl::StepResult cached_step = bench_engine.step({"Bump", {}});
+      require(first_derived.state.at("reach_count").as_int() == expected_pairs &&
+                  cached_step.state.at("reach_count").as_int() == expected_pairs &&
+                  cached_step.state.at("tick").as_int() == 2,
+              "cached derived RelationPlan diverged after unrelated field write");
+    }
+    dtessl::ValueRelation dag_200{2U, {}};
+    for (std::int64_t idx = 0; idx < 199; ++idx) {
+      dag_200.rows.push_back(
+          dtessl::ValueTuple{{dtessl::Value(idx), dtessl::Value(idx + 1)}});
+    }
+    dtessl::Engine dag_engine(indexed_rel_program, encoding);
+    const dtessl::StepResult dag_ok = dag_engine.step(
+        {"CheckDag", {{"next_edges", dtessl::Value(dag_200)}}});
+    require(dag_ok.state.at("dag_ok").as_bool(),
+            "linear DFS acyclic failed on 200-node DAG exceeding closure row limit");
+    dag_200.rows.push_back(
+        dtessl::ValueTuple{{dtessl::Value(std::int64_t{199}),
+                            dtessl::Value(std::int64_t{0})}});
+    const dtessl::StepResult dag_cycle = dag_engine.step(
+        {"CheckDag", {{"next_edges", dtessl::Value(std::move(dag_200))}}});
+    require(!dag_cycle.state.at("dag_ok").as_bool(),
+            "linear DFS acyclic missed 200-node cycle");
+  }
   return 0;
 }

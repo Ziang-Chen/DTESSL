@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(DTESSL_VERSION 0.4.9)
+set(DTESSL_VERSION 0.4.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   project(dtessl VERSION ${DTESSL_VERSION} LANGUAGES CXX)
@@ -11,7 +11,6 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 add_library(dtessl
   src/exact_numeric.cpp
   src/frontend.cpp
-  src/frontend_ast.cpp
   src/semantics.cpp
   src/relation_semantics.cpp
   src/runtime.cpp
@@ -24,28 +23,17 @@ add_library(dtessl
   src/solver.cpp
   src/backend.cpp
   src/value_codec.cpp)
-# The source AST remains private, so these implementation fragments are
-# textually included once after the required private types exist. Listing the
-# stability boundaries as header-only keeps them visible to IDEs without
-# compiling duplicate implementation copies:
-#   semantics        stable typed relations and Property dispositions
-#   runtime          procedure/replay orchestration
+# All semantic layers compile as independent translation units against the
+# private internal AST header (src/internal_ast.hpp), keeping the parser tree
+# and Program::Impl out of the public C++ ABI:
+#   semantics         stable typed relations and Property dispositions
+#   relation_semantics lazy comprehensions, indexed joins/closure and plan cache
+#   runtime           procedure/replay orchestration and slice verification
 #   capture_semantics occurrence/causal/temporal capture selection
-#   trace_semantics  finite trace interpretation
+#   trace_semantics   finite trace interpretation
 #   monitor_semantics incremental temporal automata
-#   solver           EmbeddingExpand x ClaimMonitor exploration
-#   backend          feature/projection negotiation
-set_source_files_properties(
-  src/semantics.cpp
-  src/frontend_ast.cpp
-  src/relation_semantics.cpp
-  src/runtime.cpp
-  src/capture_semantics.cpp
-  src/trace_semantics.cpp
-  src/monitor_semantics.cpp
-  src/solver.cpp
-  src/backend.cpp
-                            PROPERTIES HEADER_FILE_ONLY TRUE)
+#   solver            EmbeddingExpand x ClaimMonitor exploration
+#   backend           feature/projection negotiation
 configure_file(include/dtessl/version.hpp.in
                generated/dtessl/version.hpp
                @ONLY)
@@ -477,4 +465,20 @@ if(DTESSL_BUILD_TESTS)
                    Accepted)
   set_tests_properties(dtessl.named_do_trace PROPERTIES
                        PASS_REGULAR_EXPRESSION "do StartTask.*idempotent_by=.*result=consistent_by.*replay=suppress")
+  add_test(NAME dtessl.concurrent_swap_singleton_verified
+           COMMAND $<TARGET_FILE:dtessl_cli>
+                   verify-claim
+                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/concurrent_swap_hazard.dtessl
+                   NoSwap
+                   --profile=single-transition)
+  set_tests_properties(dtessl.concurrent_swap_singleton_verified PROPERTIES
+                       PASS_REGULAR_EXPRESSION "verified claim=NoSwap embeddings=3.*profile=single-transition max-batch=1")
+  add_test(NAME dtessl.concurrent_swap_atomic_bag_counterexample
+           COMMAND $<TARGET_FILE:dtessl_cli>
+                   verify-claim
+                   ${CMAKE_CURRENT_SOURCE_DIR}/examples/claims/concurrent_swap_hazard.dtessl
+                   NoSwap
+                   --profile=atomic-transition-bag)
+  set_tests_properties(dtessl.concurrent_swap_atomic_bag_counterexample PROPERTIES
+                       WILL_FAIL TRUE)
 endif()

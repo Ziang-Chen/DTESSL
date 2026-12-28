@@ -3,6 +3,30 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## v0.4.10
+
+- Add explicit `SolverExplorationProfile` coverage (`single-transition`,
+  `open-event`, `atomic-transition-bag`, `atomic-event-bag`) with bounded
+  simultaneous round multiset exploration, CLI `--profile` / `--max-batch`
+  controls, full round `OccurrenceInput` counterexample frames and production
+  `replay_counterexample` verification.
+- Share expanded base `EmbeddingExpand` snapshots and outgoing round edges
+  across multiple `verify_claim` calls on one `Solver` instance while keeping
+  `ClaimMonitor` and obligation histories isolated; allocate temporary search
+  buffers from `ScratchPool`.
+- Add constructive independent-slice verification to closed capture: populate
+  `reduced_trace_artifact` and `independent_slice_replayable` only when a fresh
+  replay of the selected causal closure reproduces every chosen route,
+  read/write valuation, optimizer score and ActionPlan, and report
+  counterfactual route interference explicitly when omitted inputs matter.
+- Replace quadratic transitive closure, closure-based `acyclic`, nested-loop
+  `join`/`compose` and quadratic relation-property scans with frontier BFS
+  closure, linear 3-color DFS `acyclic` and indexed lookups; add thread-safe
+  state-dependency memoization for enumerable/derived `RelationPlan`s.
+- Extract private AST declarations into `src/internal_ast.hpp` so all 14 C++20
+  implementation files compile as independent translation units without textual
+  `#include "*.cpp"` unity inclusion or public ABI exposure.
+
 ## v0.4.9
 
 - Fix relation-value `select` to reject only distinct rows tied at the final

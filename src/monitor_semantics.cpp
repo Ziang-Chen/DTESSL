@@ -1,40 +1,10 @@
+#include "internal_ast.hpp"
+
 // Claim formula normalization and incremental monitor semantics.
-//
-// This is a private textual implementation fragment. It is included by
-// solver.cpp after the frontend's typed AST and runtime Engine are available.
-// Keeping it separate makes the temporal monitor stable independently of the
-// Product/StateExpand search strategy.
 
-enum class MonitorGoal {
-  Point,
-  Always,
-  Eventually,
-  Until,
-  Within,
-  WeakUntil,
-  CountAtMost,
-};
+namespace dtessl::internal {
 
-enum class MonitorPhase : std::uint8_t { Waiting, Satisfied, Violated };
-
-struct ClaimMonitorState {
-  MonitorPhase phase{MonitorPhase::Waiting};
-  std::uint64_t counter{0};
-  std::vector<std::uint8_t> since_values;
-
-  friend bool operator==(const ClaimMonitorState&, const ClaimMonitorState&) = default;
-};
-
-struct ClaimMonitorSpec {
-  MonitorGoal goal{MonitorGoal::Point};
-  // Owns the canonical temporal core produced from trace-relation syntax.
-  TemporalExprPtr normalized_root;
-  TemporalExprPtr left;
-  TemporalExprPtr right;
-  std::uint64_t bound{0};
-  std::string counted_transition;
-  std::map<const TemporalExpr*, std::size_t> since_slots;
-};
+namespace {
 
 bool same_temporal_tree(const TemporalExprPtr& left,
                         const TemporalExprPtr& right) {
@@ -102,6 +72,61 @@ void collect_since_slots(const TemporalExprPtr& expression,
   collect_since_slots(expression->right, spec);
 }
 
+bool evaluate_past_formula(
+    const TemporalExprPtr& expression, const Engine& engine,
+    const ClaimMonitorSpec& spec, const ClaimMonitorState& previous,
+    ClaimMonitorState& current,
+    std::map<const TemporalExpr*, bool>& memo) {
+  if (!expression) return false;
+  if (const auto found = memo.find(expression.get()); found != memo.end()) {
+    return found->second;
+  }
+  bool result = false;
+  switch (expression->kind) {
+    case TemporalExpr::Kind::Atom: {
+      Environment environment{engine.values(), nullptr, {}, engine.current_round()};
+      result = evaluate(expression->atom, environment).as_bool();
+      break;
+    }
+    case TemporalExpr::Kind::Not:
+      result = !evaluate_past_formula(expression->left, engine, spec, previous,
+                                      current, memo);
+      break;
+    case TemporalExpr::Kind::And:
+      result = evaluate_past_formula(expression->left, engine, spec, previous,
+                                     current, memo) &&
+               evaluate_past_formula(expression->right, engine, spec, previous,
+                                     current, memo);
+      break;
+    case TemporalExpr::Kind::Or:
+      result = evaluate_past_formula(expression->left, engine, spec, previous,
+                                     current, memo) ||
+               evaluate_past_formula(expression->right, engine, spec, previous,
+                                     current, memo);
+      break;
+    case TemporalExpr::Kind::Since: {
+      const std::size_t slot = spec.since_slots.at(expression.get());
+      const bool origin = evaluate_past_formula(
+          expression->right, engine, spec, previous, current, memo);
+      const bool hold = evaluate_past_formula(
+          expression->left, engine, spec, previous, current, memo);
+      result = origin || (hold && previous.since_values.at(slot) != 0U);
+      current.since_values.at(slot) = result ? 1U : 0U;
+      break;
+    }
+    case TemporalExpr::Kind::Always:
+    case TemporalExpr::Kind::Eventually:
+    case TemporalExpr::Kind::Until:
+    case TemporalExpr::Kind::Within:
+    case TemporalExpr::Kind::TraceRelationMatch:
+      throw Error("future temporal operator reached a past monitor");
+  }
+  memo.emplace(expression.get(), result);
+  return result;
+}
+
+}  // namespace
+
 std::optional<ClaimMonitorSpec> compile_property_monitor(
     const TemporalExprPtr& source) {
   ClaimMonitorSpec spec;
@@ -166,78 +191,26 @@ std::optional<ClaimMonitorSpec> compile_claim_monitor(
   return compile_property_monitor(claim.property);
 }
 
-bool evaluate_past_formula(
-    const TemporalExprPtr& expression, const Engine& engine,
-    const ClaimMonitorSpec& spec, const ClaimMonitorState& previous,
-    ClaimMonitorState& current,
-    std::map<const TemporalExpr*, bool>& memo) {
-  if (!expression) return false;
-  if (const auto found = memo.find(expression.get()); found != memo.end()) {
-    return found->second;
-  }
-  bool result = false;
-  switch (expression->kind) {
-    case TemporalExpr::Kind::Atom: {
-      Environment environment{engine.values(), nullptr, {}, engine.current_round()};
-      result = evaluate(expression->atom, environment).as_bool();
-      break;
-    }
-    case TemporalExpr::Kind::Not:
-      result = !evaluate_past_formula(expression->left, engine, spec, previous,
-                                      current, memo);
-      break;
-    case TemporalExpr::Kind::And:
-      result = evaluate_past_formula(expression->left, engine, spec, previous,
-                                     current, memo) &&
-               evaluate_past_formula(expression->right, engine, spec, previous,
-                                     current, memo);
-      break;
-    case TemporalExpr::Kind::Or:
-      result = evaluate_past_formula(expression->left, engine, spec, previous,
-                                     current, memo) ||
-               evaluate_past_formula(expression->right, engine, spec, previous,
-                                     current, memo);
-      break;
-    case TemporalExpr::Kind::Since: {
-      const std::size_t slot = spec.since_slots.at(expression.get());
-      const bool origin = evaluate_past_formula(
-          expression->right, engine, spec, previous, current, memo);
-      const bool hold = evaluate_past_formula(
-          expression->left, engine, spec, previous, current, memo);
-      result = origin || (hold && previous.since_values.at(slot) != 0U);
-      current.since_values.at(slot) = result ? 1U : 0U;
-      break;
-    }
-    case TemporalExpr::Kind::Always:
-    case TemporalExpr::Kind::Eventually:
-    case TemporalExpr::Kind::Until:
-    case TemporalExpr::Kind::Within:
-    case TemporalExpr::Kind::TraceRelationMatch:
-      throw Error("future temporal operator reached a past monitor");
-  }
-  memo.emplace(expression.get(), result);
-  return result;
-}
-
 bool transition_matches(std::string_view selected, std::string_view expected) {
   return selected == expected ||
          (expected.find('.') == std::string_view::npos &&
           selected.starts_with(std::string(expected) + "."));
 }
 
-ClaimMonitorState advance_monitor(const ClaimMonitorSpec& spec,
-                                  const ClaimMonitorState& previous,
-                                  const Engine& engine,
-                                  std::string_view transition = {}) {
+ClaimMonitorState advance_monitor_round(
+    const ClaimMonitorSpec& spec, const ClaimMonitorState& previous,
+    const Engine& engine, std::span<const std::string> transitions) {
   ClaimMonitorState current = previous;
   current.since_values.assign(spec.since_slots.size(), 0U);
   if (previous.phase != MonitorPhase::Waiting) return current;
   if (spec.goal == MonitorGoal::CountAtMost) {
-    if (!transition.empty() &&
-        transition_matches(transition, spec.counted_transition)) {
-      if (current.counter >= spec.bound) {
-        current.phase = MonitorPhase::Violated;
-      } else {
+    for (const std::string& transition : transitions) {
+      if (!transition.empty() &&
+          transition_matches(transition, spec.counted_transition)) {
+        if (current.counter >= spec.bound) {
+          current.phase = MonitorPhase::Violated;
+          break;
+        }
         ++current.counter;
       }
     }
@@ -278,6 +251,18 @@ ClaimMonitorState advance_monitor(const ClaimMonitorSpec& spec,
   return current;
 }
 
+ClaimMonitorState advance_monitor(const ClaimMonitorSpec& spec,
+                                  const ClaimMonitorState& previous,
+                                  const Engine& engine,
+                                  std::string_view transition) {
+  if (transition.empty()) {
+    return advance_monitor_round(spec, previous, engine, {});
+  }
+  const std::string single(transition);
+  return advance_monitor_round(spec, previous, engine,
+                               std::span<const std::string>(&single, 1U));
+}
+
 std::string monitor_key(const ClaimMonitorState& state) {
   std::string result;
   result.reserve(32U + state.since_values.size());
@@ -300,3 +285,5 @@ bool terminal_satisfaction(MonitorGoal goal) {
          goal == MonitorGoal::Until || goal == MonitorGoal::Within ||
          goal == MonitorGoal::WeakUntil;
 }
+
+}  // namespace dtessl::internal
