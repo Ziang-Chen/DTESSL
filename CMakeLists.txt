@@ -11,6 +11,7 @@ option(DTESSL_BUILD_TESTS "Build DTESSL tests" ON)
 add_library(dtessl
   src/solver.cpp
   src/solver_dependencies.cpp
+  src/solver_dpor.cpp
   src/solver_fairness.cpp
   src/solver_reduction.cpp
   src/program_index.cpp

@@ -37,7 +37,7 @@ constexpr char verify_usage[] =
     "dtessl verify-claim <program.dtessl> <Claim> [max-depth] [max-embeddings] "
     "[--profile=single-transition|open-event|atomic-transition-bag|atomic-event-bag] "
     "[--max-batch=N] [--max-round-candidates=N] [--weak-fair=Transition] "
-    "[--strong-fair=Transition] [--por] [--symmetry=left:right] [--require-verified] [--json]";
+    "[--strong-fair=Transition] [--por|--dpor] [--max-dpor-probes=N] [--symmetry=left:right] [--require-verified] [--json]";
 
 std::string read_file(const std::string& path) {
   std::ifstream input(path, std::ios::binary);
@@ -390,6 +390,8 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"weak_fair\":" << names(r.limits.weak_fair)
       << ",\"strong_fair\":" << names(r.limits.strong_fair)
       << ",\"por\":" << r.limits.partial_order_reduction
+      << ",\"dpor\":" << r.limits.dynamic_partial_order_reduction
+      << ",\"max_dpor_probes\":" << r.limits.max_dpor_probes
       << ",\"symmetry\":" << names(pairs)
       << "},\"coverage\":{\"input_domain_complete\":" << c.input_domain_complete
       << ",\"candidate_enumeration_complete\":" << c.candidate_enumeration_complete
@@ -403,6 +405,10 @@ void print_verification_json(std::ostream& out, const dtessl::ClaimSolveResult& 
       << ",\"monitors\":" << r.claim_monitor_states
       << ",\"edges\":" << r.explored_edges
       << ",\"por_pruned_edges\":" << r.por_pruned_edges
+      << ",\"dpor_pruned_edges\":" << r.dpor_pruned_edges
+      << ",\"dpor_probes\":" << r.dpor_probes
+      << ",\"dpor_backtracks\":" << r.dpor_backtracks
+      << ",\"dpor_fallbacks\":" << r.dpor_fallbacks
       << ",\"symmetry_pruned_edges\":" << r.symmetry_pruned_edges
       << ",\"depth\":" << r.max_depth_reached
       << "},\"witness\":";
@@ -1301,6 +1307,18 @@ int main(int argc, char** argv) {
       std::vector<std::string_view> positional;
       for (int argument = 4; argument < argc; ++argument) {
         const std::string_view text = argv[argument];
+        if (text == "--dpor") {
+          limits.dynamic_partial_order_reduction = true;
+          continue;
+        }
+        if (text.starts_with("--max-dpor-probes=")) {
+          const auto val = text.substr(text.find('=') + 1U);
+          const auto end = val.data() + val.size();
+          const auto parsed = std::from_chars(val.data(), end, limits.max_dpor_probes);
+          if (parsed.ptr != end || parsed.ec != std::errc{} || !limits.max_dpor_probes)
+            throw dtessl::Error("max-dpor-probes must be positive");
+          continue;
+        }
         if (text == "--por") {
           limits.partial_order_reduction = true;
           continue;
@@ -1406,6 +1424,11 @@ int main(int argc, char** argv) {
                 << " profile="
                 << dtessl::solver_exploration_profile_name(verified.profile)
                 << " max-batch=" << verified.effective_max_batch_size;
+      if (limits.dynamic_partial_order_reduction) {
+        std::cout << " dpor-pruned=" << verified.dpor_pruned_edges
+                  << " probes=" << verified.dpor_probes << " backtracks=" << verified.dpor_backtracks
+                  << " fallbacks=" << verified.dpor_fallbacks;
+      }
       if (limits.partial_order_reduction) {
         std::cout << " por-pruned=" << verified.por_pruned_edges;
       }

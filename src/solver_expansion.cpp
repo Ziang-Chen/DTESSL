@@ -236,14 +236,6 @@ std::vector<OccurrenceInput> generate_single_candidate_inputs(
 
 namespace {
 
-struct ExpandedRoundStep {
-  std::string summary;
-  std::vector<std::string> transitions;
-  std::vector<OccurrenceInput> inputs;
-  EmbeddingDelta delta;
-  Engine successor;
-};
-
 ExpandedRoundStep build_round_step(const ParallelStepResult& round_result,
                                    Engine successor) {
   ExpandedRoundStep step{
@@ -260,6 +252,8 @@ ExpandedRoundStep build_round_step(const ParallelStepResult& round_result,
   step.summary = round_transition_summary(step.transitions);
   return step;
 }
+
+}  // namespace
 
 // Stateless admission over one before-snapshot. A deadlock checker can
 // independently enumerate the terminal state without building a search graph.
@@ -356,8 +350,6 @@ std::vector<ExpandedRoundStep> enumerate_rounds(
   return admitted_rounds;
 }
 
-}  // namespace
-
 std::vector<bool> fair_enabled_at(const Program::Impl& program,
                                   const ClaimDeclaration& claim,
                                   const SolverLimits& limits, const Engine& engine) {
@@ -414,6 +406,10 @@ void expand_base_embedding(const Program::Impl& program,
       if (mover != admitted_rounds.begin()) std::iter_swap(mover, admitted_rounds.begin());
       admitted_rounds.erase(admitted_rounds.begin() + 1, admitted_rounds.end());
     }
+  }
+  if (result.limits.dynamic_partial_order_reduction && admitted_rounds.size() > 1U &&
+      !expansion.candidate_limited && !expansion.parameterized_inputs) {
+    reduce_dynamic(program, claim, plan, admitted_rounds, result);
   }
   bool truncated_by_embedding_limit = false;
   for (ExpandedRoundStep& step : admitted_rounds) {

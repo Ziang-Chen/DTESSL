@@ -119,7 +119,11 @@ bool mover(const Action& a, const std::vector<Action>& actions, const Names& vis
 ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclaration& claim,
                               const SolverLimits& limits) {
   ReductionPlan plan;
-  if (!limits.partial_order_reduction && limits.symmetry.empty()) return plan;
+  if (!limits.partial_order_reduction && !limits.dynamic_partial_order_reduction &&
+      limits.symmetry.empty()) return plan;
+  if (limits.partial_order_reduction && limits.dynamic_partial_order_reduction)
+    throw Error("select either --por or --dpor");
+  if (!limits.max_dpor_probes) throw Error("max-dpor-probes must be positive");
   plan.requested = true;
   if (limits.profile != SolverExplorationProfile::SingleTransition ||
       !limits.weak_fair.empty() || !limits.strong_fair.empty() ||
@@ -184,6 +188,21 @@ ReductionPlan plan_reductions(const Program::Impl& program, const ClaimDeclarati
   }
   if (rules != renamed) throw Error("symmetry changes the transition relation");
   plan.swaps = limits.symmetry;
+  for (auto& item : analyze_dependencies(program)) {
+    const auto key = item.path;
+    plan.dependencies.emplace(key, std::move(item));
+  }
+  for (const auto& action : actions) {
+    auto& info = plan.dependencies.at(action.path);
+    info.reads.insert(action.reads.begin(), action.reads.end());
+    info.writes.insert(action.writes.begin(), action.writes.end());
+    if (!overlap(action.writes, property.reads)) plan.invisible.insert(action.path);
+    for (const auto& flag : action.latches) {
+      if (std::none_of(actions.begin(), actions.end(), [&](const Action& other) {
+            return &action != &other && other.writes.contains(flag);
+          })) plan.progress.insert(action.path);
+    }
+  }
   if (limits.partial_order_reduction) {
     for (const auto& action : actions) {
       if (mover(action, actions, property.reads)) plan.movers.insert(action.path);

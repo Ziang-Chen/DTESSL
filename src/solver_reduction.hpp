@@ -12,6 +12,9 @@ std::vector<TransitionDependencies> analyze_dependencies(const Program::Impl& pr
 
 struct ReductionPlan {
   bool requested{false};
+  bool liveness{false};
+  std::map<std::string, TransitionDependencies> dependencies;
+  std::set<std::string> progress, invisible;
   std::set<std::string> movers;
   std::vector<std::pair<std::string, std::string>> swaps;
 };

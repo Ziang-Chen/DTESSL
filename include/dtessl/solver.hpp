@@ -51,6 +51,8 @@ struct SolverLimits {
   // Opt-in safety reductions. Disjoint field pairs form one simultaneous
   // permutation. The solver checks the transition system and property.
   bool partial_order_reduction{false};
+  bool dynamic_partial_order_reduction{false};
+  std::size_t max_dpor_probes{16384};
   std::vector<std::pair<std::string, std::string>> symmetry{};
 
   friend bool operator==(const SolverLimits&, const SolverLimits&) = default;
@@ -118,6 +120,10 @@ struct ClaimSolveResult {
   // Index of the first frame on the loop. The last frame closes the loop.
   std::optional<std::size_t> loop_start;
   std::size_t por_pruned_edges{0};
+  std::size_t dpor_pruned_edges{0};
+  std::size_t dpor_probes{0};
+  std::size_t dpor_backtracks{0};
+  std::size_t dpor_fallbacks{0};
   std::size_t symmetry_pruned_edges{0};
 };
 
