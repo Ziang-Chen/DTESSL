@@ -8,8 +8,42 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.12` validated counterexamples, coverage and strict CLI
+- Current target: post-`v0.4.12` architecture cleanup on main (unreleased)
 - Stop orders: none
+
+## Architecture cleanup after v0.4.12
+
+Requested 2026-12-28. Remove redundant execution and parser structures while
+preserving public entry points, the independent reference encoding and the
+standalone Engine API. External VM integration remains separate.
+
+- [x] Verified `v0.4.12` at `f78ca05` with its original 73 tests. Linked the
+  two new parity probes against that library. Source analysis accepted an
+  invalid second initial state. A live projected snapshot kept an unselected
+  context. Both regressions now pass in `tests/entrypoint_parity.cpp`.
+- [x] The three parity tests cover source diagnostics, static/closed/projected
+  replay, hidden expectations, failed multi-instance admission, idle frames,
+  prefix vs reduced artifacts and selected final states. The existing compact
+  pattern tests cover nested unordered input after removing the unused tree.
+- [x] Clean macOS arm64 Apple Clang 21 Release and Debug ASan + UBSan builds
+  with warnings as errors each passed 76/76. Both encodings again matched the
+  oracle on 4,096 graphs with no cold/warm disagreements. All ten public
+  headers compiled separately, including the generated version header.
+- [x] Re-linked the three original C++ test executables from v0.4.12 object
+  files against the new static library. All eight original invocations passed.
+  Compared old and new installed executables using the original CTest commands.
+  All 58 direct CLI cases matched exit status, stdout and stderr byte-for-byte.
+  All seven CMake scripts passed with the new installation.
+- [x] `src/` plus `include/` decreased from 19,382 to 18,855 lines. The
+  installed Release CLI went from 2,436,904 to 2,284,552 bytes under the
+  same compiler and flags. These counts exclude tests and documentation.
+- [x] Local timing probe for managed captures only. One procedure, one integer
+  counter, one increment per round, one closed capture by procedure. The same
+  optimized driver object was linked to each library. Alternated order with
+  one warm-up and seven measured runs each. Median injection time for 64
+  rounds fell from 1.572 to 0.391 ms, and for 256 rounds from 16.748 to 1.390 ms.
+  After timing, checked the counter, frame and injection counts, replayability
+  and independent slice. This excludes parsing, snapshots and solver search.
 
 ## v0.4.12 validation
 

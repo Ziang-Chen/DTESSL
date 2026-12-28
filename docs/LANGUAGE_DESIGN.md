@@ -631,6 +631,13 @@ contract override or stacking.
 - A trace may put `capture closed/projected:` after `replay:` to declare both a
   replay input and a capture projection; the section order is semantic and
   cannot be reversed.
+- Named replay and live procedure injection use the same `RuntimeContext`.
+  Each named input carries its procedure, transition arguments and optional
+  expected path together. Runtime dispatch derives the route before checking
+  expectations. Two fresh runtimes must agree on each complete round before
+  projection, including hidden decisions. An idle procedure keeps its local
+  revision at the next global round. A failed admission leaves all instances
+  at the previous round.
 - A capture may add exactly one `eventually state(S @ context)` or
   `eventually transition(T.case)` target after at least one seed. Each matched
   seed occurrence opens an interval. The first same-or-later RoundId target is
@@ -654,7 +661,9 @@ contract override or stacking.
   exact divergence.
 - `capture projected` retains only decisions touching those axes, records a
   causal gap, sets `replayable=false` and emits no trace artifact. It is
-  useful for inspection, not conclusive global assurance.
+  useful for inspection, not conclusive global assurance. For procedures,
+  context filtering applies to the round state, step before/after values,
+  final state and per-procedure state. The snapshot omits replay histories.
 - `Claim C @ trace T`, `Claim C @ state S`, `Claim C @ procedure P` and
   `Claim C @ relation R` distinguish finite evidence, a local declaration
   check, path exploration and a named derived-relation property.

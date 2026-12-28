@@ -22,7 +22,7 @@ The implementation follows the same stability boundary:
 | `semantics.cpp` | typed relations plus Property truth/failure disposition | low |
 | `relation_semantics.cpp` | lazy comprehensions, indexed algebra/closure and plan cache | low |
 | `runtime.cpp` | Engine, procedure, replay and reduced-slice verification | medium |
-| `capture_semantics.cpp` | occurrence/causal/temporal capture selection | low |
+| `capture_semantics.cpp` | occurrence selection and procedure field projection | low |
 | `trace_semantics.cpp` | finite trace-position and temporal interpretation | low |
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
 | `solver.cpp` | EmbeddingExpand × ClaimMonitor Product exploration | low |
@@ -32,9 +32,9 @@ Value ordering and codecs compile without the AST. The private typed program
 uses `embedding.hpp` for its raw key layout. The public `solver.hpp` continues
 to include the embedding API. Only the solver consumes the search interface.
 Parsing and source analysis share the verifier, which checks every initial
-state in the same function and relation environment. The semantic rule remains unchanged: parser
-changes must lower into the stable operations instead of adding alternate
-evaluator paths.
+state in the same function and relation environment. Syntax changes lower
+into the existing typed operations. Compact syntax intermediates belong to the
+parser and expire after lowering.
 
 Predicate evaluation has one typed route. Surface equality/order/membership
 operators (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `~`) lower to the

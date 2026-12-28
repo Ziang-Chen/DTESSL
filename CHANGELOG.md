@@ -3,6 +3,17 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## Unreleased
+
+- Separate parsing, verification, typed evaluation and values. Keep the
+  embedding API available through `solver.hpp`. Language analysis now checks
+  every initial invariant, matching `parse`.
+- Route named replay and live injection through one procedure runtime. Apply
+  the same projected field selection to their snapshots. Preserve independent
+  replay checks and the full input prefix for closed captures.
+- Remove redundant compact pattern trees, registry copies and per-engine
+  capture histories inside managed procedure instances.
+
 ## v0.4.12
 
 - Add `validate_counterexample` with trusted Claim and limits. Rebuild the
