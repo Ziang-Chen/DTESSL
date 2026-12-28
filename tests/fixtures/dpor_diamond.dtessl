@@ -1,0 +1,29 @@
+state S @ sys initial:
+  a: bool = false
+  b: bool = false
+  written: bool = false
+  bad: bool = false
+transition A():
+  case go (S @ sys) -> (S @ sys):
+    where:
+      not a
+    set @ sys:
+      a = true
+      written = true
+transition B():
+  case go (S @ sys) -> (S @ sys):
+    where:
+      not b
+    set @ sys:
+      b = true
+      written = true
+transition Observe():
+  case go (S @ sys) -> (S @ sys):
+    where:
+      a and b
+    set @ sys:
+      bad = not before.written
+procedure P @ sys:
+  initial (S @ sys)
+Claim Safe @ procedure P:
+  always(not bad)

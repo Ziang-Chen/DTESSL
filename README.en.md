@@ -8,7 +8,7 @@
 deterministic modeling, simulation, and bounded verification language for
 discrete-time event systems. Its reference implementation is a C++20 library
 and command-line tool with no third-party dependencies (current release
-`v0.4.13`).
+`v0.4.14`).
 
 A model combines recursive typed state schemas, first-class finite relational
 algebra, same-snapshot concurrent causal rounds, on-demand temporal product
@@ -26,12 +26,13 @@ availability obligations. Third-party material retains its own terms.
 
 ## Weak memory and scheduling
 
-The [ten executable examples](examples/weak_memory/README.md) compare store
+The [eleven executable examples](examples/weak_memory/README.md) compare store
 buffers and fences, publication order, forwarding, independent readers and
 flush starvation. The [Solver guide](docs/SOLVER.md#transition-fairness)
 explains explicit weak and strong transition fairness. For supported
-Boolean safety models, use `--por` and repeated `--symmetry=left:right`
-options separately or together. Search defaults to no fairness assumptions
+Boolean safety and liveness models, combine `--por` or `--dpor` with checked
+instance groups (`--symmetry-group`) and fairness. Use `dtessl dependencies`
+to inspect read, write and control conflicts. Search defaults to no fairness assumptions
 and no reductions.
 
 ## Build and try it

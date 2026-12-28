@@ -65,6 +65,12 @@ if(CASE STREQUAL "models")
   check(finite witness kind)
   expect(sb_buffered NoBothZero 4 bounded-verified 1 10 ${reductions} --json --require-verified)
   check(ON coverage depth_limited)
+  # Both actions write the same value. Static conflicts are conservative.
+  expect(../../tests/fixtures/dpor_diamond Safe 0 verified --por --json)
+  check(0 explored por_pruned_edges)
+  expect(../../tests/fixtures/dpor_diamond Safe 0 verified --dpor --json)
+  check(1 explored dpor_pruned_edges)
+  check(3 explored embeddings)
   set(group --dpor --symmetry-group=queued0,visible0:queued1,visible1:queued2,visible2)
   expect(flush_three Drains 3 counterexample ${group} --weak-fair=Flush0
          --weak-fair=Flush1 --weak-fair=Flush2 --json)

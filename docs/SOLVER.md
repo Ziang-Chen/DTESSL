@@ -57,7 +57,9 @@ The implementation follows the same stability boundary:
 | `monitor_semantics.cpp` | formula normalization and incremental ClaimMonitor | low |
 | `solver.cpp`, `solver_product.hpp` | product search, witness prefixes and cycle detection | low |
 | `solver_fairness.cpp` | fair component decomposition and closed walks | medium |
-| `solver_reduction.cpp` | safety visibility, independence and permutation checks | medium |
+| `solver_dependencies.cpp` | conservative route footprints and conflicts | medium |
+| `solver_dpor.cpp` | dynamic race probes and schedule backtracking | medium |
+| `solver_reduction.cpp` | visibility, progress and symmetric group checks | medium |
 | `solver_expansion.cpp` | input domains, round admission, terminal checks and cached base graph expansion | low |
 | `solver_obligations.cpp` | time dependencies and transition monitors | low |
 | `counterexample.cpp` | fresh replay and validation of submitted witnesses | low |
@@ -317,7 +319,7 @@ the production `Engine` via `replay_counterexample`.
 
 ## Transition fairness
 
-v0.4.13 keeps scheduling unrestricted by default. Fairness is an explicit
+DTESSL keeps scheduling unrestricted by default. Fairness is an explicit
 assumption on infinite executions of one query. It leaves finite failures,
 deadlocks, bounded deadlines, runtime dispatch and replay semantics intact.
 
@@ -360,52 +362,91 @@ continuous case and the memory propagation rules.
 
 ## Checked safety reductions
 
-Two optional reductions apply to `single-transition` procedure queries with a
-history-free `always` predicate on a single flat state of unconstrained Boolean
-fields. Use one parameterless self-route per global transition and local,
-total Boolean expressions. Fairness, invariants, scoring, effects, relation
-constraints, procedure-local transitions, transition obligations and temporal
-history are excluded. Unsupported requests fail explicitly. Use the default
-full search to check such models. Reduced graphs belong to one query and
-cannot populate the shared expansion cache.
+Since v0.4.14 the same checked fragment also supports fair liveness.
+Use a single-transition procedure query, a single flat state of unconstrained
+Boolean fields and a history-free `always` or `eventually` predicate.
+Transitions must have one global parameterless self-route, with total local
+Boolean guards and assignments. Invariants, scoring, effects, relation
+constraints, local transitions, transition obligations and temporal history
+remain outside this reduction fragment. Unsupported requests are errors.
+Reduced graphs are query-local and never populate the shared cache.
 
-- `--por` sets `partial_order_reduction`. After complete admission the Solver
-  may choose one enabled action whose writes the predicate cannot observe.
-  The action requires a private flag to be false and sets it permanently true.
-  Every other action either needs such a flag to be true or has no read/write,
-  write/read or write/write conflict with the selected action. The check
-  covers disabled actions too. An independent prefix can commute past the
-  selected step. If the prefix already witnesses failure, inserting the
-  invisible step preserves it. The number of set private flags increases on
-  reduced steps and cannot decrease, ruling out endless deferral. If the
-  check fails, all admitted alternatives remain.
-- Repeated `--symmetry=left:right` flags populate `symmetry` with disjoint
-  field pairs forming **one simultaneous involution**. The Solver checks
-  equality of initial values, the complete multiset of guards and field
-  updates under renaming, and the safety predicate. Comparison is structural
-  with commutative Boolean operands normalized. A valid but syntactically
-  different symmetry can be rejected. The first concrete member of an orbit
-  supplies the executable state and its path. Skipping edges to its twin
-  never splices a renamed state into a counterexample.
-- The checks compose because the permutation preserves the guard and update
-  structure, including the count of set private flags. Both modes preserve
-  safety on complete search. Prefix length, discovery order, and how much
-  fits a given budget may change. A truncated run cannot prove safety.
+### Dependencies and dynamic scheduling
 
-```cpp
-dtessl::SolverLimits options;
-options.partial_order_reduction = true;
-options.symmetry = {{"x", "y"}, {"issued0", "issued1"},
-                    {"read0", "read1"}, {"r0", "r1"}};
-const auto report = dtessl::Solver(program).verify_claim("NoBothZero", options);
+`dtessl dependencies file.dtessl` exports `dtessl.dependencies.v1` for
+verified programs, including models outside the reduction fragment. The
+C++ API is `transition_dependencies(program)`. Each route carries the
+verifier's read and write keys, control slots denoted by `@context`, and
+conservative barriers. Same-family dispatch, write/read and write/write
+intersections imply conflicts. A barrier on either side implies a conflict
+even when the listed keys differ. This scheduling information does not
+authorize batching, remove guards or establish property visibility.
+
+- `--por` keeps the static test. A selected invisible action must take a
+  private flag from false to true permanently. Every other action must
+  either require such a flag or be independent of the selected action.
+  The test includes disabled transitions.
+- `--dpor` selects conservative lookahead DPOR. At each branch, seed a
+  backtrack set with an enabled invisible action making irreversible
+  progress. Explore concrete prefixes avoiding the set, memoizing exact
+  states. For potential conflicts run both orders and compare admission
+  and exact successor states. A failed diamond adds the first choice of the
+  racing prefix to the branch's backtrack set and restarts the check.
+  If that choice lacks invisibility or progress, retain the full branch.
+  No optimal trace-count guarantee is made.
+- `--max-dpor-probes=N` bounds the total number of postponed prefix edges
+  tested per query (default 16,384). On probe exhaustion or incomplete
+  lookahead retain all admitted choices. Probe states are temporary and
+  excluded from `explored.embeddings`. A probe may enumerate multiple
+  candidates, so fewer stored states need not mean less CPU time. Regular
+  depth, candidate and embedding limits still control the verdict.
+
+When no race remains, every selected step stays enabled across a postponed
+prefix and can move to its front without changing the observed predicate.
+The selected steps strictly increase the count of private flags permanently
+set. Thus a cycle cannot consist solely of reduced steps. For eventualities
+an infinite path might postpone all selected actions. The static test then
+also requires irreversible progress for potentially preceding actions.
+Dynamic lookahead checks this on every postponed edge. A cyclic alternative
+forces full expansion. Consequently reductions reorder only a finite prefix
+on infinite executions.
+
+### Symmetric instances and fairness
+
+`--symmetry-group=a0,b0:a1,b1:a2,b2` declares three rows of a common
+layout. Equivalent C++ input is `limits.symmetry_group = {{"a0","b0"},
+{"a1","b1"},{"a2","b2"}}`. Legacy `--symmetry=x:y` pairs specify two rows
+jointly. Use only one format. Fields must be distinct, local and disjoint.
+Each adjacent row exchange must preserve initialization, the predicate and
+the multiset of guard/update rules classified by fairness (none, weak or
+strong). These exchanges generate the full symmetric group on the rows.
+Associative Boolean conjunctions and disjunctions are normalized. A valid
+but structurally different symmetry can be rejected.
+
+Sorting fixed-width row values and retaining all ungrouped values gives an
+exact orbit key without enumerating permutations. Each retained state and
+its incoming edge are concrete. Under `eventually`, only a strictly
+rank-increasing entry into an already represented orbit may be omitted.
+Such an edge cannot lie on a cycle. Non-progressing edges retain their
+concrete endpoints. The permutation preserves rank and the fair action
+classes, so continuations still exist from the retained representative.
+Enabledness for fair cycles is recomputed from all admitted rounds before
+pruning. Independent replay checks the concrete prefix and cycle again.
+
+```sh
+build/dtessl dependencies examples/weak_memory/flush_three.dtessl
+build/dtessl verify-claim examples/weak_memory/flush_three.dtessl Drains \
+  --dpor --symmetry-group=queued0,visible0:queued1,visible1:queued2,visible2 \
+  --strong-fair=Flush0 --strong-fair=Flush1 --strong-fair=Flush2 --require-verified --json
 ```
 
-The JSON `scope` records `weak_fair`, `strong_fair`, `por` and `symmetry`.
-The C++ result and JSON `explored` section report `por_pruned_edges` and
-`symmetry_pruned_edges`. They count edges skipped immediately at expanded
-states. The implementation still probes candidate rounds before pruning.
-Compare explored states separately from elapsed time. Recompile C++ callers
-against the new public structures before linking this version.
+JSON `scope` records the fairness assumptions, `por`, `dpor`,
+`max_dpor_probes`, `symmetry` and `symmetry_group`. The result and JSON
+`explored` report `por_pruned_edges`, `dpor_pruned_edges`,
+`symmetry_pruned_edges`, `dpor_probes`, `dpor_backtracks` and
+`dpor_fallbacks`. Counts of skipped edges exclude their unexplored
+descendants. Search order and which violations fit a fixed budget may
+change. Recompile C++ consumers against the extended public structures.
 
 ## Counterexample validation and coverage (v0.4.12)
 

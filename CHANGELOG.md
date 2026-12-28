@@ -3,6 +3,18 @@
 DTESSL uses `vMilestone.MajorFeature.MinorFeature`, not compatibility-oriented
 Semantic Versioning. See `docs/VERSIONING.md`.
 
+## v0.4.14
+
+- Expose verified route footprints and conservative conflict reports.
+- Add budgeted lookahead DPOR with concrete commutation checks, backtracking
+  and full expansion on probe exhaustion.
+- Validate adjacent permutations for multi-instance groups. Support fair
+  eventualities by reducing irreversible prefixes and retaining concrete
+  cycles. Existing pair declarations remain valid.
+- Add a three-writer example and exhaustive tests combining fairness,
+  static and dynamic scheduling and symmetry. Rebuild C++ consumers
+  for new fields in `SolverLimits` and `ClaimSolveResult`.
+
 ## v0.4.13
 
 - Add ten [weak memory examples](examples/weak_memory/README.md) covering

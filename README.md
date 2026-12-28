@@ -6,7 +6,7 @@
 
 **DTESSL**（Discrete-Time Event System Simulation Language，戴特赛尔）是一个独立的、
 确定性的离散时间事件系统建模、仿真与有界验证语言。当前参考实现是无第三方依赖的
-C++20 库与命令行工具（当前版本 `v0.4.13`）。
+C++20 库与命令行工具（当前版本 `v0.4.14`）。
 
 DTESSL 将递归有类型状态空间、一等有限关系代数、同快照并发因果轮次（`round`）、
 时序性质乘积搜索（`EmbeddingExpand × ClaimMonitor`）、基于 occurrence 的因果捕获重放
@@ -43,7 +43,7 @@ LICENSE file; see [licensing scope and historical grant](LICENSING.md).
 
 ## 弱内存与模型检查
 
-[10 个弱内存示例](examples/weak_memory/README.md)可直接对照写缓冲、屏障、消息传递、
+[11 个弱内存示例](examples/weak_memory/README.md)可直接对照写缓冲、屏障、消息传递、
 写入转发和独立读者的观察顺序。默认采用完整搜索，无调度公平性假设。
 `--weak-fair=Flush` 和 `--strong-fair=Flush` 分别要求持续可执行、反复可执行的刷写
 在无限执行中得到调度。它们只影响本次查询。
@@ -55,7 +55,9 @@ build/dtessl verify-claim examples/weak_memory/sb_fenced.dtessl NoBothZero --por
 ```
 
 第二条命令对安全性质同时启用偏序约简和对称性约简。求解器校验字段交换、
-性质和迁移的对应关系。当前约简仅支持[限定的布尔安全模型](docs/SOLVER.md#checked-safety-reductions)。
+性质和迁移的对应关系。v0.4.14 的 `dependencies` 输出读写依赖，`--dpor` 启用动态偏序约简，
+`--symmetry-group` 支持多实例整行置换。约简可与弱公平或强公平组合，适用于
+[限定的布尔安全和活性模型](docs/SOLVER.md#checked-safety-reductions)。
 
 ## 设计思想与形式化语义
 

@@ -8,8 +8,32 @@ Updated: 2026-12-28, Asia/Shanghai
 - Target repository: `Ziang-Chen/DTESSL`
 - Integration repository: `external host integration`,
   `external/DTESSL` submodule (explicitly outside this integration slice)
-- Current target: `v0.4.13` weak memory examples and explicit search options
+- Current target: `v0.4.14` solver, followed by a standalone litmus benchmark
 - Stop orders: none
+
+## v0.4.14 and litmus benchmark
+
+Requested 2026-12-28. Preserve independent string matching and require
+regression and exhaustive parity before integration.
+
+- [x] Verified footprints, budgeted lookahead DPOR, multi-instance symmetric
+  groups and fairness checks. The installed CLI ran 24 combinations on
+  `flush_three.dtessl`. The fair eventuality reached 34 states in full search,
+  18 with DPOR, 13 with symmetry and 10 with both. Weak fairness still had
+  a validated cycle. Strong fairness verified. The combined DPOR run probed
+  23 prefix edges. The counts exclude temporary lookahead work.
+- [x] Grouped Release, separate Release and separate Debug with ASan/UBSan
+  all passed 95/95 with warnings as errors. In each encoding the 4,096
+  original graph models and 4,096 fair models had no discrepancies. The
+  256 symmetric models matched under six modes. All 64 two-vertex graphs
+  with exit masks and a three-instance prefix matched under three fairness
+  settings and six modes (1,152 queries per encoding, including 540 lassos
+  and 216 deadlocks validated with the other encoding). The extra CLI
+  diamond check passed in all three builds. Static POR retains both writes
+  and DPOR checks that they commute, reducing four states to three.
+- [ ] Validate, merge, push and report v0.4.14 before building the suite.
+- [ ] Unify SC, TSO, PSO, Arm and RVWMO inputs and generate allowed outcomes,
+  replayable evidence and comparisons of reduction and scheduling choices.
 
 ## v0.4.13
 
